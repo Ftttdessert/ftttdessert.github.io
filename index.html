@@ -697,7 +697,7 @@ function printableHTML(groupSel){
       pages+=`<section class="page"><div class="ph"><span>${GRADE_NAME[gr]}　${esc(S.config.groups[gi-1]||"")}　點心登記表${parts.length>1?`（${pi+1}/${parts.length}）`:""}</span><span>週次：${esc(weekLabel(S.weekKey))}</span></div>
       <table><thead>
       <tr><th rowspan="2" style="width:110px">品項</th><th rowspan="2" style="width:44px">單價</th>${cs.map(st=>`<th>${st?esc(st.sid||""):"學號"}</th>`).join("")}</tr>
-      <tr>${cs.map(st=>`<th>${st?esc(st.name)+(st.gender==="姊妹"?"<br><small>（姊）</small>":""):"姓名"}</th>`).join("")}</tr></thead><tbody>
+      <tr>${cs.map(st=>{if(!st)return `<th>姓名</th>`;const n=String(st.name||"").trim(),L=[...n].length;return `<th style="white-space:nowrap${L>=5?";font-size:8px":L===4?";font-size:10px":""}">${esc(n)}</th>`}).join("")}</tr></thead><tbody>
       ${ps.map(p=>`<tr><td>${esc(p.name)}</td><td style="text-align:right">${money(weekPrice(p))}${p.onSpecial?"特":""}</td>${cs.map(()=>`<td class="blank"></td>`).join("")}</tr>`).join("")}
       <tr><td><b>小計</b></td><td></td>${cs.map(()=>`<td class="blank"></td>`).join("")}</tr>
       </tbody></table><p class="foot">請在自己名字那一欄、品項那一格用「正」字畫記，每拿一個畫一筆。新學員請寫在空白欄。</p></section>`;
