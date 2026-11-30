@@ -821,8 +821,9 @@ function viewAccess(){
   h+=`<div class="panel" style="display:flex;flex-direction:column;gap:8px"><h3>iPhone 主畫面 App 登入密碼</h3>
     <p class="muted" style="margin:0;font-size:13px">iPhone 從主畫面打開時不能用 Google 登入。在這裡幫你目前的帳號（${esc(myEm)}）設定一組密碼，之後在 iPhone 用「Email ＋ 這組密碼」登入，一樣是負責人。</p>
     <form class="form-inline" id="pwForm"><input id="pw-new" type="password" placeholder="新密碼（至少 6 個字）" autocomplete="new-password"><button class="btn pri" type="submit">設定密碼</button></form></div>`;
-  h+=`<div class="panel" style="display:flex;flex-direction:column;gap:8px"><h3>入場通行碼</h3>
-    ${S.gateCode?`<p style="margin:0">目前通行碼：<b class="num" style="font-size:18px">${esc(S.gateCode)}</b></p><p class="muted" style="margin:0;font-size:13px">把網址和通行碼告訴學員、服事者。每個人第一次登入時輸入一次就好。改通行碼不會把已經進來的人踢出去。</p>`:`<div class="notice bad">還沒設定通行碼：除了你以外，沒有人能進入帳本。請先設定一個。</div>`}
+  h+=`<div class="panel" style="display:flex;flex-direction:column;gap:8px"><h3>登入方式</h3>
+    <p style="margin:0">學員、服事者用 <b>學號＋名字</b> 登入，系統會比對學員名單，不需要通行碼。名單上沒有的人進不來，請先在「名單管理」加入。</p>
+    <p class="muted" style="margin:0;font-size:13px">通行碼（選用）：只給不在名單上、用 Email 登入的人。${S.gateCode?`目前通行碼：<b class="num">${esc(S.gateCode)}</b>`:"目前沒有設定。"}</p>
     <form class="form-inline" id="gateForm"><input id="gate-code" placeholder="設定新的通行碼（至少 4 個字）" autocomplete="off"><button class="btn pri" type="submit">儲存通行碼</button></form></div>`;
   h+=`<div class="panel" style="display:flex;flex-direction:column;gap:8px"><h3>匯入搬家檔</h3>
     <p class="muted" style="margin:0;font-size:13px">在舊的 claude.ai 帳本（或這裡）按上方「匯出搬家檔」得到一個 .json 檔，選進來就會把品項、學員、每一週的紀錄、學期和生活組名稱搬進來（同一筆資料會被覆蓋）。服事者名單不會搬，請服事者在新網址重新申請。</p>
@@ -841,6 +842,17 @@ document.addEventListener("click",async e=>{const a=e.target.closest&&e.target.c
   else if(act==="rmOwnerNo"){S.confirmOwner=null;render()}
   else if(act==="rmOwnerYes"){const em=a.dataset.email;S.confirmOwner=null;const L=ownerEmails().filter(x=>x!==em);if(!L.length){toast("至少要有一位負責人");render();return}const ok=await saveOwners(L);if(ok&&em===myEmail()){try{localStorage.removeItem("owner:"+window.FB.user.uid)}catch(x){}setTimeout(()=>location.reload(),900)}}});
 document.addEventListener("submit",async e=>{if(e.target.id!=="pwForm")return;e.preventDefault();const inp=$("#pw-new");const v=inp.value||"";if(v.length<6){toast("密碼至少 6 個字");return}try{await window.FB.auth.currentUser.updatePassword(v);inp.value="";inp.blur();toast("密碼已設定，iPhone 可以用 Email 登入了")}catch(err){toast(err&&err.code==="auth/requires-recent-login"?"為了安全，請先登出、再用 Google 登入一次，然後馬上設定密碼":"設定失敗："+((err&&err.code)||""))}});
+/* 名單比對碼：把「學號|名字」打亂成代碼存起來，學員登入時用來確認在名單上（不存原本的學號、名字） */
+let rkTimer=null;
+function scheduleRosterKeys(){clearTimeout(rkTimer);rkTimer=setTimeout(syncRosterKeys,1500)}
+async function rosterKey(sid,name){const t=String(sid||"").trim().toLowerCase()+"|"+String(name||"").replace(/\s+/g,"");const b=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(t));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join("")}
+async function syncRosterKeys(){
+  if(!window.FB||!S.db||!(S.isAdmin||S.lockGrade))return;
+  try{const fs=window.FB.fs;const want=new Set();for(const st of S.students){if(st.sid&&st.name)want.add(await rosterKey(st.sid,st.name))}
+    const have=new Set((await fs.collection("rosterKeys").get()).docs.map(d=>d.id));
+    const ops=[...[...want].filter(k=>!have.has(k)).map(k=>["s",k]),...[...have].filter(k=>!want.has(k)).map(k=>["d",k])];
+    for(let i=0;i<ops.length;i+=400){const b=fs.batch();ops.slice(i,i+400).forEach(([op,k])=>op==="s"?b.set(fs.doc("rosterKeys/"+k),{}):b.delete(fs.doc("rosterKeys/"+k)));await b.commit()}
+  }catch(e){console.warn("rosterKeys",e)}}
 async function importMove(f){
   if(!S.isAdmin||!S.db||!window.FB)return;
   let d;try{d=JSON.parse(await f.text())}catch(e){toast("檔案讀不出來，請確認是「搬家檔」.json");return}
@@ -1184,11 +1196,11 @@ async function boot(){
   if(!db){clearTimeout(timer);S.ready=true;readHash();subscribeWeek();return}
   let got=0;const done=()=>{if(++got>=2&&!S.ready){clearTimeout(timer);S.ready=true;readHash()}else if(S.ready)render()};
   db.collection("products").onSnapshot(s=>{S.products=s.docs.map(d=>Object.assign({id:d.id},d.data()));done()},e=>{console.error(e);done()});
-  db.collection("students").onSnapshot(s=>{S.students=s.docs.map(d=>Object.assign({id:d.id},d.data()));done()},e=>{console.error(e);done()});
+  db.collection("students").onSnapshot(s=>{S.students=s.docs.map(d=>Object.assign({id:d.id},d.data()));done();scheduleRosterKeys()},e=>{console.error(e);done()});
   db.collection("weeks").onSnapshot(s=>{S.allWeeks=s.docs.map(d=>Object.assign({key:d.id},d.data()));render()},e=>console.error(e));
   db.doc("settings/semesters").onSnapshot(s=>{S.semesters=((s.exists&&s.data().list)||[]).filter(x=>x&&x.start&&x.end).sort((a,b)=>a.start.localeCompare(b.start));S.semLoaded=true;updateWeekLabel();applyAccess();render()},()=>{S.semLoaded=true;render()});
   try{S.lookupQ=localStorage.getItem("lookupQ")||""}catch(e){}
-  db.doc("access/helpers").onSnapshot(s=>{S.access=(s.exists&&s.data().map)||{};S.accessLoaded=true;applyAccess();render()},e=>{console.error(e);S.accessLoaded=true;render()});
+  db.doc("access/helpers").onSnapshot(s=>{S.access=(s.exists&&s.data().map)||{};S.accessLoaded=true;applyAccess();render();scheduleRosterKeys()},e=>{console.error(e);S.accessLoaded=true;render()});
   db.collection("requests").onSnapshot(s=>{S.requests=s.docs.map(d=>Object.assign({id:d.id},d.data()));render()},()=>{});
   if(S.isAdmin)db.doc("owners/list").onSnapshot(s=>{S.ownerList=(s.exists&&Array.isArray(s.data().emails))?s.data().emails:null;render()},()=>{});
   if(S.isAdmin)db.doc("secret/gate").onSnapshot(s=>{S.gateCode=(s.exists&&s.data().code)||"";render()},()=>{});
