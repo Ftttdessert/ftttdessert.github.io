@@ -681,7 +681,7 @@ function copyText(text){
   try{navigator.clipboard.writeText(text).then(done,fallback)}catch(e){fallback()}
 }
 function printableHTML(groupSel){
-  const ps=activeProducts(); const per=10, extra=2;
+  const ps=activeProducts(); const per=30, extra=2;
   const groups=groupSel==="all"?S.config.groups.map((_,i)=>i+1):[Number(groupSel)];
   const grades=S.grade==="all"?["1","2"]:[S.grade];
   let pages="";
@@ -702,10 +702,10 @@ function printableHTML(groupSel){
   return pages;
 }
 function weeklyPrint(){
-  const opts=`<option value="all" ${S.printGroup==="all"?"selected":""}>全部六組（每組一頁）</option>`+S.config.groups.map((g,i)=>`<option value="${i+1}" ${String(S.printGroup)===String(i+1)?"selected":""}>${esc(g)}</option>`).join("");
+  const opts=`<option value="all" ${S.printGroup==="all"?"selected":""}>全部生活組（每組一張 A3）</option>`+S.config.groups.map((g,i)=>`<option value="${i+1}" ${String(S.printGroup)===String(i+1)?"selected":""}>${esc(g)}</option>`).join("");
   let h=`<div class="panel form-inline"><label>列印範圍<select id="printGroup">${opts}</select></label>
     <button class="btn pri" data-act="downloadPrint">下載可列印的登記表（HTML）</button>
-    <span class="muted" style="font-size:13px">下載後用瀏覽器開啟，按 ⌘P／Ctrl+P 列印。學員在上、品項在左；每頁 10 位學員，另留 2 欄空白給新學員，人多會自動分頁。</span></div>`;
+    <span class="muted" style="font-size:13px">下載後用瀏覽器開啟，按 ⌘P／Ctrl+P 列印。A3 橫式，每個生活組印成一張；學員在上、品項在左，另留 2 欄空白給新學員。列印時紙張請選 A3。</span></div>`;
   h+=`<div class="printprev">${printableHTML(S.printGroup==="all"?"1":S.printGroup)}</div>`;
   if(S.printGroup==="all") h+=`<p class="muted" style="margin:0;font-size:13px">預覽只顯示第一組，下載檔會包含全部六組。</p>`;
   return h;
@@ -1105,11 +1105,12 @@ async function clearSample(){
 async function downloadPrint(){
   if(!S.dl){toast("這個檢視無法下載檔案");return}
   const html=`<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><title>點心登記表 ${S.weekKey}</title><style>
-  @page{size:A4 portrait;margin:10mm} body{font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;color:#000}
+  @page{size:A3 landscape;margin:8mm} body{font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;color:#000;margin:0}
   .page{page-break-after:always} .page:last-child{page-break-after:auto}
   .ph{display:flex;justify-content:space-between;font-weight:700;font-size:16px;margin-bottom:6px}
-  table{border-collapse:collapse;width:100%;font-size:12px} th,td{border:1px solid #333;padding:4px 5px}
-  th{font-size:11px;text-align:center;vertical-align:bottom} td.blank{height:26px;min-width:52px} .foot{font-size:11px;color:#444}
+  table{border-collapse:collapse;width:100%;table-layout:fixed;font-size:13px} th,td{border:1px solid #333;padding:2px 4px;overflow:hidden}
+  th{font-size:12px;text-align:center;vertical-align:bottom;line-height:1.25} th:first-child{width:34mm} th:nth-child(2){width:14mm}
+  tbody td{height:${Math.max(6,Math.min(14,240/(activeProducts().length+1))).toFixed(1)}mm} .foot{font-size:11px;color:#444;margin:4px 0 0}
   </style></head><body>${printableHTML(S.printGroup)}</body></html>`;
   try{await S.dl.save({filename:`點心登記表_${S.weekKey}.html`,data:html});toast("已下載")}catch(e){if(e&&e.code!=="declined")toast("下載失敗："+(e.code||""))}
 }
