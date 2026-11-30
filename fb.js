@@ -35,11 +35,14 @@
   const errText = e => (e && e.code in ERR) ? ERR[e.code] : "登入失敗：" + ((e && (e.code || e.message)) || "");
 
   /* ---------- 登入畫面 ---------- */
+  // iPhone 從主畫面打開時，Google 登入會失敗（Apple 把儲存空間隔開），只能用 Email
+  const iosApp = (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1))
+    && (navigator.standalone === true || (window.matchMedia && matchMedia("(display-mode: standalone)").matches));
   function showLogin() {
     show(`<h1>點心室</h1>
       <p class="g-muted">請先登入。第一次登入的人，要再輸入負責人給的「通行碼」。</p>
-      <button class="btn pri g-big" id="g-google">用 Google 帳號登入</button>
-      <div class="g-or"><span>或用 Email</span></div>
+      ${iosApp ? `<p class="g-small" style="font-size:13px">iPhone 主畫面 App 請用 Email 登入。第一次用請填 Email、密碼、名字，再按「註冊新帳號」。</p>` : `<button class="btn pri g-big" id="g-google">用 Google 帳號登入</button>
+      <div class="g-or"><span>或用 Email</span></div>`}
       <form id="g-form" class="g-form">
         <input id="g-email" type="email" placeholder="Email" autocomplete="email" required>
         <input id="g-pass" type="password" placeholder="密碼（至少 6 個字）" autocomplete="current-password" required>
@@ -47,14 +50,14 @@
         <div class="g-row"><button class="btn pri" type="submit">登入</button><button class="btn" type="button" id="g-signup">註冊新帳號</button><button class="btn ghost" type="button" id="g-reset">忘記密碼</button></div>
       </form>
       <p id="g-msg" class="g-msg"></p>
-      <p class="g-small">iPhone 加到主畫面後，如果 Google 登入沒有反應，請改用 Email 登入。</p>`);
+      ${iosApp ? "" : `<p class="g-small">iPhone 加到主畫面後只能用 Email 登入；用 LINE 打開連結時如果 Google 登入失敗，也請改用 Email。</p>`}`);
     const em = () => document.getElementById("g-email").value.trim(), pw = () => document.getElementById("g-pass").value;
-    document.getElementById("g-google").onclick = async () => {
+    if (document.getElementById("g-google")) document.getElementById("g-google").onclick = async () => {
       msg("");
       const prov = new firebase.auth.GoogleAuthProvider();
       try { await auth.signInWithPopup(prov); }
       catch (e) {
-        if (e && (e.code === "auth/popup-blocked" || e.code === "auth/operation-not-supported-in-this-environment")) { try { await auth.signInWithRedirect(prov); } catch (e2) { msg(errText(e2)); } }
+        if (e && (e.code === "auth/popup-blocked" || e.code === "auth/operation-not-supported-in-this-environment")) msg("這裡不能用 Google 登入，請改用下面的 Email 登入（或用 Safari／Chrome 打開網址）。");
         else msg(errText(e));
       }
     };
