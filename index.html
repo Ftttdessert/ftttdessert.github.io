@@ -1169,7 +1169,31 @@ async function upsertProducts(rows){if(!S.db){toast("未連上資料庫");return
   for(const r of rows){const ex=S.products.find(p=>nk(p.name)===nk(r.name));const order=base+(i++);
     try{if(ex){const d={price:r.price,order};if(r.expiry)d.expiry=r.expiry;if(ex.active===false)d.active=true;await S.db.doc("products/"+ex.id).update(d);if(S.weekExists&&!ex.onSpecial&&Number(ex.price)!==r.price)await weekUpdate({prices:{[ex.id]:r.price}});upd++}
       else{await addProduct({name:r.name,price:r.price,expiry:r.expiry||null,order});add++}}catch(e){handleWriteErr(e);break}}
-  toast(`品項：新增 ${add} 項、更新 ${upd} 項`)}
+  toast(`品項：新增 ${add} 項、更新 ${upd} 項`);setTimeout(()=>dedupeProducts(),1500)}
+/* 同名品項自動合併：保留最近貼上的那一個，把重複那個的畫記、點貨、價格搬過去後刪除 */
+let dedupeBusy=false,dedupeTimer=null;
+function scheduleDedupe(){clearTimeout(dedupeTimer);dedupeTimer=setTimeout(()=>dedupeProducts(),3000)}
+async function dedupeProducts(){
+  if(dedupeBusy||!S.db||!S.weeksLoaded||!(S.isAdmin||S.lockGrade)||!S.canWrite)return 0;
+  const nk=n=>String(n||"").replace(/\s+/g,"").toLowerCase();const G={};
+  for(const p of S.products){const k=nk(p.name);if(!k)continue;(G[k]=G[k]||[]).push(p)}
+  const dups=Object.values(G).filter(g=>g.length>1);if(!dups.length)return 0;
+  dedupeBusy=true;let removed=0;
+  try{for(const g of dups){
+      g.sort((a,b)=>(a.active===false)-(b.active===false)||((typeof b.order==="number"?b.order:-1)-(typeof a.order==="number"?a.order:-1)));
+      const K=g[0];
+      for(const D of g.slice(1)){
+        for(const w of (S.allWeeks||[])){if(!w.key)continue;const patch={};let any=false;
+          const T=w.tallies||{};for(const sid of Object.keys(T)){const q=Number((T[sid]||{})[D.id]||0);if((T[sid]||{})[D.id]!=null){patch.tallies=patch.tallies||{};patch.tallies[sid]={[D.id]:null};if(q)patch.tallies[sid][K.id]=Number((T[sid]||{})[K.id]||0)+q;any=true}}
+          const m={};for(const [lk] of LOCS){const a=rawStock(w,D.id,lk);if(a.open==null&&a.buy==null&&a.recv==null&&a.close==null)continue;const b=rawStock(w,K.id,lk);const o={};
+            for(const f of ["buy","open","recv","close"]){if(a[f]!=null||b[f]!=null)o[f]=(a[f]!=null&&b[f]!=null)?Number(a[f])+Number(b[f]):(b[f]!=null?Number(b[f]):Number(a[f]))}m[lk]=o}
+          if(Object.keys(m).length){patch.stock={[K.id]:m,[D.id]:null};any=true}else if((w.stock||{})[D.id]!=null){patch.stock={[D.id]:null};any=true}
+          if(w.prices&&w.prices[D.id]!=null){patch.prices={[D.id]:null};if(w.prices[K.id]==null)patch.prices[K.id]=w.prices[D.id];any=true}
+          if(any)await S.db.doc("weeks/"+w.key).update(patch)}
+        await S.db.doc("products/"+D.id).delete();removed++}}
+  }catch(e){handleWriteErr(e)}finally{dedupeBusy=false}
+  if(removed)toast(`已刪除 ${removed} 個重複品項（畫記、點貨已合併到留下的那一個）`);
+  return removed}
 async function bulkProducts(){const ta=$("#bulkProd");const rows=prodRowsFromLines(ta.value.split(/\n/).map(l=>l.trim()).filter(Boolean));if(!rows.length){toast("沒有讀到品項，請確認每行是：品名, 價格, 有效日期");return}ta.value="";await upsertProducts(rows)}
 async function importProdFile(f){if(!window.XLSX){toast("Excel 元件沒有載入，請重新整理頁面，或改用貼上");return}
   let rows=[];try{const wb=XLSX.read(await f.arrayBuffer(),{type:"array",cellDates:true});
@@ -1304,9 +1328,9 @@ async function boot(){
   applyAccess();
   if(!db){clearTimeout(timer);S.ready=true;readHash();subscribeWeek();return}
   let got=0;const done=()=>{if(++got>=2&&!S.ready){clearTimeout(timer);S.ready=true;readHash()}else if(S.ready)render()};
-  db.collection("products").onSnapshot(s=>{S.products=s.docs.map(d=>Object.assign({id:d.id},d.data()));done()},e=>{console.error(e);done()});
+  db.collection("products").onSnapshot(s=>{S.products=s.docs.map(d=>Object.assign({id:d.id},d.data()));done();scheduleDedupe()},e=>{console.error(e);done()});
   db.collection("students").onSnapshot(s=>{S.students=s.docs.map(d=>Object.assign({id:d.id},d.data()));done();scheduleRosterKeys()},e=>{console.error(e);done()});
-  db.collection("weeks").onSnapshot(s=>{S.allWeeks=s.docs.map(d=>Object.assign({key:d.id},d.data()));render()},e=>console.error(e));
+  db.collection("weeks").onSnapshot(s=>{S.allWeeks=s.docs.map(d=>Object.assign({key:d.id},d.data()));if(!S.weeksLoaded){S.weeksLoaded=true;scheduleDedupe()}render()},e=>console.error(e));
   db.doc("settings/semesters").onSnapshot(s=>{S.semesters=((s.exists&&s.data().list)||[]).filter(x=>x&&x.start&&x.end).sort((a,b)=>a.start.localeCompare(b.start));S.semLoaded=true;updateWeekLabel();applyAccess();render()},()=>{S.semLoaded=true;render()});
   try{S.lookupQ=localStorage.getItem("lookupQ")||""}catch(e){}
   db.doc("access/helpers").onSnapshot(s=>{S.access=(s.exists&&s.data().map)||{};S.accessKeys=(s.exists&&s.data().keys)||{};S.accessLoaded=true;applyAccess();render();scheduleRosterKeys()},e=>{console.error(e);S.accessLoaded=true;render()});
