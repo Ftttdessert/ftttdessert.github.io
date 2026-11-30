@@ -70,15 +70,7 @@
         <input id="g-mname" placeholder="管理者名稱" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" required>
         <input id="g-mcode" type="text" placeholder="管理者驗證碼" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" required>
         <button class="btn pri g-big" type="submit">以管理者登入</button>
-      </form></details>
-      <details class="g-owner"><summary class="g-small" style="cursor:pointer">其他登入方式（Email／Google）</summary>
-      <div class="g-form" style="margin-top:10px">
-      ${iosApp ? `<p class="g-small">iPhone 主畫面 App 不能用 Google 登入，請用 Email ＋ 密碼。</p>` : `<button class="btn g-big" id="g-google" type="button">用 Google 帳號登入</button>`}
-      <form id="g-form" class="g-form">
-        <input id="g-email" type="email" placeholder="Email" autocomplete="email" required>
-        <input id="g-pass" type="password" placeholder="密碼" autocomplete="current-password" required>
-        <div class="g-row"><button class="btn" type="submit">Email 登入</button><button class="btn" type="button" id="g-signup">第一次使用：建立密碼</button><button class="btn ghost" type="button" id="g-reset">忘記密碼</button></div>
-      </form></div></details>`);
+      </form></details>`);
     document.getElementById("g-sform").onsubmit = async ev => {
       ev.preventDefault();
       const sid = document.getElementById("g-sid").value.trim(), name = document.getElementById("g-sname").value.trim();
@@ -121,34 +113,6 @@
         nextLoginMsg = denied ? "管理者名稱或驗證碼不對，請再確認一次（不分大小寫）。" : errText(e) + "（" + ((e && (e.code || e.message)) || "") + "）";
         showLogin(); const box = document.getElementById("g-mgrbox"); if (box) box.open = true;
       }
-    };
-    const em = () => document.getElementById("g-email").value.trim(), pw = () => document.getElementById("g-pass").value;
-    if (document.getElementById("g-google")) document.getElementById("g-google").onclick = async () => {
-      msg("");
-      const prov = new firebase.auth.GoogleAuthProvider();
-      try { await auth.signInWithPopup(prov); }
-      catch (e) {
-        if (e && (e.code === "auth/popup-blocked" || e.code === "auth/operation-not-supported-in-this-environment")) msg("這裡不能用 Google 登入，請改用 Email 登入（或用 Safari／Chrome 打開網址）。");
-        else msg(errText(e));
-      }
-    };
-    document.getElementById("g-form").onsubmit = async ev => {
-      ev.preventDefault(); msg("登入中…", true);
-      try { await auth.signInWithEmailAndPassword(em(), pw()); }
-      catch (e) { msg(e && /invalid-credential|wrong-password|user-not-found|invalid-login/.test(e.code || "") ? "Email 或密碼不對。第一次用這個 Email 請按「第一次使用：建立密碼」；忘記密碼請按「忘記密碼」。" : errText(e)); }
-    };
-    document.getElementById("g-signup").onclick = async () => {
-      if (!em() || !pw()) { msg("請填 Email 和想設定的密碼（至少 6 個字）。"); return; }
-      msg("建立中…", true);
-      try {
-        const cred = await auth.createUserWithEmailAndPassword(em(), pw());
-        try { await cred.user.sendEmailVerification(); } catch (e) { }
-        handleUser(auth.currentUser, true);
-      } catch (e) { msg(e && e.code === "auth/email-already-in-use" ? "這個 Email 已經有帳號了：請直接按「Email 登入」；忘記密碼請按「忘記密碼」重設。" : errText(e)); }
-    };
-    document.getElementById("g-reset").onclick = async () => {
-      if (!em()) { msg("請先在上面填你的 Email，再按「忘記密碼」。"); return; }
-      try { await auth.sendPasswordResetEmail(em()); msg("已寄出重設密碼的信，請到信箱收信。", true); } catch (e) { msg(errText(e)); }
     };
     if (nextLoginMsg) msg(nextLoginMsg);
   }
