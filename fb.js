@@ -47,15 +47,19 @@
     return "x" + Array.from(new TextEncoder().encode(t)).map(b => b.toString(16).padStart(2, "0")).join("") + "@" + SID_DOMAIN;
   }
   const sidPass = (sid, name) => "snack:" + String(sid).trim().toLowerCase() + ":" + normName(name);
-  let pendingCode = "", pendingSid = "";
+  let pendingCode = "", pendingSid = "", pendingKey = "", justCreated = false, nextLoginMsg = "";
+  async function rosterKey(sid, name) {
+    const t = String(sid || "").trim().toLowerCase() + "|" + normName(name);
+    const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(t));
+    return Array.from(new Uint8Array(b)).map(x => x.toString(16).padStart(2, "0")).join("");
+  }
 
   function showLogin() {
     show(`<h1>點心室</h1>
-      <p class="g-muted">輸入學號和名字就能登入。第一次登入還要輸入負責人給的「通行碼」。</p>
+      <p class="g-muted">輸入學號和名字就能登入（要和學員名單上的一樣）。</p>
       <form id="g-sform" class="g-form">
         <input id="g-sid" placeholder="學號" autocomplete="username" autocapitalize="off" required>
         <input id="g-sname" placeholder="名字" autocomplete="name" required>
-        <input id="g-scode" placeholder="通行碼（第一次登入才需要）" autocomplete="off" autocapitalize="off">
         <button class="btn pri g-big" type="submit">登入</button>
       </form>
       <p id="g-msg" class="g-msg"></p>
@@ -70,14 +74,16 @@
     document.getElementById("g-sform").onsubmit = async ev => {
       ev.preventDefault();
       const sid = document.getElementById("g-sid").value.trim(), name = document.getElementById("g-sname").value.trim();
+      nextLoginMsg = "";
       if (!sid || !name) { msg("請填學號和名字。"); return; }
-      pendingCode = document.getElementById("g-scode").value.trim(); pendingSid = sid;
+      pendingSid = sid; pendingKey = await rosterKey(sid, name); justCreated = false;
       try { localStorage.setItem("lookupQ", sid); } catch (e) { }
       msg("登入中…", true);
       const email = sidEmail(sid), pw = sidPass(sid, name);
       try { await auth.signInWithEmailAndPassword(email, pw); return; }
       catch (e) { if (!e || !/invalid-credential|user-not-found|wrong-password|invalid-login/.test(e.code || "")) { msg(errText(e)); return; } }
       try {
+        justCreated = true;
         const cred = await auth.createUserWithEmailAndPassword(email, pw);
         await cred.user.updateProfile({ displayName: name });
         handleUser(auth.currentUser, true);
@@ -103,6 +109,7 @@
       if (!em()) { msg("請先在上面填你的 Email，再按「忘記密碼」。"); return; }
       try { await auth.sendPasswordResetEmail(em()); msg("已寄出重設密碼的信，請到信箱收信。", true); } catch (e) { msg(errText(e)); }
     };
+    if (nextLoginMsg) msg(nextLoginMsg);
   }
 
   /* ---------- 負責人 Email 驗證 ---------- */
@@ -171,6 +178,18 @@
     if (!member) {
       try { const d = await fs.doc("members/" + u.uid).get(); member = d.exists; } catch (e) { }
       if (member) { try { localStorage.setItem("member:" + u.uid, "1"); } catch (e) { } }
+    }
+    if (!member && pendingKey) {
+      const key = pendingKey; pendingKey = "";
+      try {
+        await fs.doc("members/" + u.uid).set({ key, sid: pendingSid, name: nameOf(u), at: new Date().toISOString() });
+        member = true; try { localStorage.setItem("member:" + u.uid, "1"); } catch (e) { }
+      } catch (e) {
+        nextLoginMsg = e && e.code === "permission-denied" ? "學號「" + pendingSid + "」和名字「" + nameOf(u) + "」不在學員名單上。請確認有沒有打錯，或請點心服事者先把你加進名單。" : "無法連線，請確認網路後再試。";
+        checkedUid = "";
+        try { if (justCreated) await u.delete(); else await auth.signOut(); } catch (x) { try { await auth.signOut(); } catch (y) { } }
+        return;
+      }
     }
     if (!member && pendingCode) {
       const code = pendingCode; pendingCode = "";
