@@ -558,10 +558,16 @@ function viewSpecial(){
    const expTxt="30 天內到期／已過期：\n"+exp.map(p=>`${p.name}：${p.expiry}（${daysUntil(p.expiry)<0?"已過期":"剩 "+daysUntil(p.expiry)+" 天"}）`).join("\n");
    if(onSale.length||exp.length) h+=`<div class="form-inline">${onSale.length?`<button class="btn sm" data-act="copyBlock" data-copy="${esc(saleTxt)}">複製特價品項</button>`:""}${exp.length?`<button class="btn sm" data-act="copyBlock" data-copy="${esc(expTxt)}">複製快到期品項</button>`:""}</div>`;}
   if(all.length){
-    h+=`<div class="tablebox"><table><thead><tr><th>品名</th><th>有效日期</th><th class="r">原價</th><th>特價</th><th class="r">特價價格</th><th class="r">目前售價</th><th>狀態</th><th></th></tr></thead><tbody>`;
+    S.pickedProd=S.pickedProd||new Set();const npp=all.filter(p=>S.pickedProd.has(p.id)).length;
+    h+=npp?`<div class="panel form-inline" style="position:sticky;top:calc(env(safe-area-inset-top,0px) + 96px);z-index:3"><b>已選 ${npp} 項</b>
+      ${S.confirmBulkProd?`<span class="diff-bad">${S.confirmBulkProd==="merge"?`把這 ${npp} 項合併成一項（留下最近貼上的那一個，畫記、點貨會搬過去）？`:`確定刪除這 ${npp} 項？${all.some(p=>S.pickedProd.has(p.id)&&prodUsed(p.id))?"其中有畫記紀錄的，刪除後不再計費。":""}`}</span><button class="btn sm danger" data-act="pickProdYes">確定</button><button class="btn sm" data-act="pickProdNo">取消</button>`
+        :`<button class="btn sm ghost danger" data-act="pickProdDel">刪除所選</button><button class="btn sm" data-act="pickProdOff">停售所選</button>${npp>1?`<button class="btn sm pri" data-act="pickProdMerge">合併所選</button>`:""}<button class="btn sm ghost" data-act="pickProdClear">取消勾選</button>`}</div>`
+      :`<p class="muted" style="margin:0;font-size:13px">勾選左邊的方框，可以一次刪除、停售多項；名字寫法不同但其實是同一樣的（例如錯字），勾起來按「合併所選」，數字會一起搬過去。</p>`;
+    h+=`<div class="tablebox"><table><thead><tr><th><input type="checkbox" data-pickprodall="1" aria-label="全選" ${npp&&npp===all.length?"checked":""}></th><th>品名</th><th>有效日期</th><th class="r">原價</th><th>特價</th><th class="r">特價價格</th><th class="r">目前售價</th><th>狀態</th><th></th></tr></thead><tbody>`;
     for(const p of all){
       const off=p.active===false;
       h+=`<tr class="${off?"":rowCls(p)}" style="${off?"opacity:.55":""}">
+        <td><input type="checkbox" data-pickprod="${esc(p.id)}" ${S.pickedProd.has(p.id)?"checked":""} aria-label="選取 ${esc(p.name)}"></td>
         <td><input id="pn-${esc(p.id)}" data-pf="name" data-pid="${esc(p.id)}" value="${esc(p.name)}" style="width:9em"></td>
         <td><input class="date" type="date" id="pe-${esc(p.id)}" data-exp="${esc(p.id)}" value="${esc(p.expiry||"")}"> ${expTag(p.expiry)}</td>
         <td class="r"><input class="cell" type="number" id="pp-${esc(p.id)}" data-pf="price" data-pid="${esc(p.id)}" value="${esc(p.price)}"></td>
@@ -1161,6 +1167,19 @@ document.addEventListener("submit",async e=>{
   $("#np-name").value="";$("#np-price").value="";$("#np-exp").value="";$("#np-name").blur();
   toast("已新增 "+name);
 });
+document.addEventListener("change",e=>{const t=e.target;if(!t.dataset)return;S.pickedProd=S.pickedProd||new Set();
+  if(t.dataset.pickprod!=null){t.checked?S.pickedProd.add(t.dataset.pickprod):S.pickedProd.delete(t.dataset.pickprod);S.confirmBulkProd=null;render();return}
+  if(t.dataset.pickprodall!=null){S.products.forEach(p=>t.checked?S.pickedProd.add(p.id):S.pickedProd.delete(p.id));S.confirmBulkProd=null;render()}});
+document.addEventListener("click",async e=>{const a=e.target.closest&&e.target.closest("[data-act]");if(!a)return;const act=a.dataset.act;S.pickedProd=S.pickedProd||new Set();
+  if(act==="pickProdDel"){S.confirmBulkProd="del";render()}
+  else if(act==="pickProdMerge"){S.confirmBulkProd="merge";render()}
+  else if(act==="pickProdNo"){S.confirmBulkProd=null;render()}
+  else if(act==="pickProdClear"){S.pickedProd.clear();S.confirmBulkProd=null;render()}
+  else if(act==="pickProdOff"){let n=0;for(const id of [...S.pickedProd]){try{await S.db.doc("products/"+id).update({active:false});n++}catch(err){handleWriteErr(err);break}}S.pickedProd.clear();toast("已停售 "+n+" 項");render()}
+  else if(act==="pickProdYes"){const mode=S.confirmBulkProd;S.confirmBulkProd=null;const P=S.products.filter(p=>S.pickedProd.has(p.id));
+    try{if(mode==="merge"&&P.length>1){const K=pickKeeper(P);for(const D of P)if(D.id!==K.id)await mergeProductInto(K,D);toast("已合併成「"+K.name+"」，數字都搬過去了")}
+      else{let n=0;for(const p of P){await S.db.doc("products/"+p.id).delete();n++}toast("已刪除 "+n+" 項")}}catch(err){handleWriteErr(err)}
+    S.pickedProd.clear();render()}});
 /* 品項刪除：先確認；有畫記紀錄的會提醒 */
 function prodUsed(pid){return (S.allWeeks||[]).some(w=>Object.values(w.tallies||{}).some(t=>Number((t||{})[pid]||0)>0))}
 document.addEventListener("click",async e=>{const a=e.target.closest&&e.target.closest("[data-act]");if(!a)return;const act=a.dataset.act;
@@ -1179,37 +1198,39 @@ function normDate2(s){const d=normDate(s);if(d)return d;const m=String(s||"").ma
 function prodRowsFromLines(lines){const out=[];for(const l of lines){if(/停售|下架/.test(l))continue;const c=splitLine(l);if(!c.length)continue;const name=String(c[0]||"").trim();const price=numOrNull(String(c[1]??"").replace(/[^\d.]/g,""));if(!name||price==null||/^(品名|品項|名稱)$/.test(name))continue;out.push({name,price,expiry:normDate2(c[2])})}return out}
 async function upsertProducts(rows){if(!S.db){toast("未連上資料庫");return}let add=0,upd=0;const base=nextOrder();let i=0;
   // 同一批裡重複的品名：後面的蓋過前面的
-  const nk=n=>String(n||"").replace(/\s+/g,"").toLowerCase();const dd=new Map();for(const r of rows)dd.set(nk(r.name),r);rows=[...dd.values()];
+  const nk=prodKey;const dd=new Map();for(const r of rows)dd.set(nk(r.name),r);rows=[...dd.values()];
   const done=new Set();let skip=0;
   for(const r of rows){const ex=S.products.find(p=>nk(p.name)===nk(r.name));
     if(ex&&ex.active===false){skip++;continue}
     const order=i++;
-    try{if(ex){done.add(ex.id);const d={price:r.price,order};if(r.expiry)d.expiry=r.expiry;if(ex.active===false)d.active=true;await S.db.doc("products/"+ex.id).update(d);if(S.weekExists&&!ex.onSpecial&&Number(ex.price)!==r.price)await weekUpdate({prices:{[ex.id]:r.price}});upd++}
-      else{const nid=await addProduct({name:r.name,price:r.price,expiry:r.expiry||null,order});if(nid)done.add(nid);add++}}catch(e){handleWriteErr(e);break}}
+    try{if(ex){done.add(ex.id);const d={price:r.price,order,pastedAt:new Date().toISOString()};if(r.expiry)d.expiry=r.expiry;if(ex.active===false)d.active=true;await S.db.doc("products/"+ex.id).update(d);if(S.weekExists&&!ex.onSpecial&&Number(ex.price)!==r.price)await weekUpdate({prices:{[ex.id]:r.price}});upd++}
+      else{const nid=await addProduct({name:r.name,price:r.price,expiry:r.expiry||null,order,pastedAt:new Date().toISOString()});if(nid)done.add(nid);add++}}catch(e){handleWriteErr(e);break}}
   // 沒有出現在這次貼上的品項，排在後面（維持原本的先後）
   try{let k=i;for(const p of S.products.filter(p=>!done.has(p.id)).sort(prodCmp)){if(p.order!==k)await S.db.doc("products/"+p.id).update({order:k});k++}}catch(e){}
   toast(`品項：新增 ${add} 項、更新 ${upd} 項`+(skip?`，略過停售 ${skip} 項`:""));setTimeout(()=>dedupeProducts(),1500)}
+/* 品名比對：全形半形一樣、去掉空白、「兩」當「2」 */
+function prodKey(n){return String(n||"").normalize("NFKC").replace(/\s+/g,"").replace(/兩/g,"2").toLowerCase()}
+function pickKeeper(g){const t=p=>String(p.pastedAt||p.createdAt||"");return g.slice().sort((a,b)=>(a.active===false)-(b.active===false)||t(b).localeCompare(t(a)))[0]}
+/* 把 D 的畫記、點貨、價格搬到 K，然後刪除 D */
+async function mergeProductInto(K,D){
+  for(const w of (S.allWeeks||[])){if(!w.key)continue;const patch={};let any=false;
+    const T=w.tallies||{};for(const sid of Object.keys(T)){const q=Number((T[sid]||{})[D.id]||0);if((T[sid]||{})[D.id]!=null){patch.tallies=patch.tallies||{};patch.tallies[sid]={[D.id]:null};if(q)patch.tallies[sid][K.id]=Number((T[sid]||{})[K.id]||0)+q;any=true}}
+    const m={};for(const [lk] of LOCS){const a=rawStock(w,D.id,lk);if(a.open==null&&a.buy==null&&a.recv==null&&a.close==null)continue;const b=rawStock(w,K.id,lk);const o={};
+      for(const f of ["buy","open","recv","close"]){if(a[f]!=null||b[f]!=null)o[f]=(a[f]!=null&&b[f]!=null)?Number(a[f])+Number(b[f]):(b[f]!=null?Number(b[f]):Number(a[f]))}m[lk]=o}
+    if(Object.keys(m).length){patch.stock={[K.id]:m,[D.id]:null};any=true}else if((w.stock||{})[D.id]!=null){patch.stock={[D.id]:null};any=true}
+    if(w.prices&&w.prices[D.id]!=null){patch.prices={[D.id]:null};if(w.prices[K.id]==null)patch.prices[K.id]=w.prices[D.id];any=true}
+    if(any)await S.db.doc("weeks/"+w.key).update(patch)}
+  await S.db.doc("products/"+D.id).delete()}
 /* 同名品項自動合併：保留最近貼上的那一個，把重複那個的畫記、點貨、價格搬過去後刪除 */
 let dedupeBusy=false,dedupeTimer=null;
 function scheduleDedupe(){clearTimeout(dedupeTimer);dedupeTimer=setTimeout(()=>dedupeProducts(),3000)}
 async function dedupeProducts(){
   if(dedupeBusy||!S.db||!S.weeksLoaded||!(S.isAdmin||S.lockGrade)||!S.canWrite)return 0;
-  const nk=n=>String(n||"").replace(/\s+/g,"").toLowerCase();const G={};
-  for(const p of S.products){const k=nk(p.name);if(!k)continue;(G[k]=G[k]||[]).push(p)}
+  const G={};
+  for(const p of S.products){const k=prodKey(p.name);if(!k)continue;(G[k]=G[k]||[]).push(p)}
   const dups=Object.values(G).filter(g=>g.length>1);if(!dups.length)return 0;
   dedupeBusy=true;let removed=0;
-  try{for(const g of dups){
-      g.sort((a,b)=>(a.active===false)-(b.active===false)||((typeof b.order==="number"?b.order:-1)-(typeof a.order==="number"?a.order:-1)));
-      const K=g[0];
-      for(const D of g.slice(1)){
-        for(const w of (S.allWeeks||[])){if(!w.key)continue;const patch={};let any=false;
-          const T=w.tallies||{};for(const sid of Object.keys(T)){const q=Number((T[sid]||{})[D.id]||0);if((T[sid]||{})[D.id]!=null){patch.tallies=patch.tallies||{};patch.tallies[sid]={[D.id]:null};if(q)patch.tallies[sid][K.id]=Number((T[sid]||{})[K.id]||0)+q;any=true}}
-          const m={};for(const [lk] of LOCS){const a=rawStock(w,D.id,lk);if(a.open==null&&a.buy==null&&a.recv==null&&a.close==null)continue;const b=rawStock(w,K.id,lk);const o={};
-            for(const f of ["buy","open","recv","close"]){if(a[f]!=null||b[f]!=null)o[f]=(a[f]!=null&&b[f]!=null)?Number(a[f])+Number(b[f]):(b[f]!=null?Number(b[f]):Number(a[f]))}m[lk]=o}
-          if(Object.keys(m).length){patch.stock={[K.id]:m,[D.id]:null};any=true}else if((w.stock||{})[D.id]!=null){patch.stock={[D.id]:null};any=true}
-          if(w.prices&&w.prices[D.id]!=null){patch.prices={[D.id]:null};if(w.prices[K.id]==null)patch.prices[K.id]=w.prices[D.id];any=true}
-          if(any)await S.db.doc("weeks/"+w.key).update(patch)}
-        await S.db.doc("products/"+D.id).delete();removed++}}
+  try{for(const g of dups){const K=pickKeeper(g);for(const D of g)if(D.id!==K.id){await mergeProductInto(K,D);removed++}}
   }catch(e){handleWriteErr(e)}finally{dedupeBusy=false}
   if(removed)toast(`已刪除 ${removed} 個重複品項（畫記、點貨已合併到留下的那一個）`);
   return removed}
