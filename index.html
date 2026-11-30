@@ -279,7 +279,10 @@ let unWeek=null;
 const ordOf=p=>(typeof p.order==="number"?p.order:1e9);
 const prodCmp=(a,b)=>ordOf(a)-ordOf(b)||String(a.name).localeCompare(String(b.name),"zh-Hant");
 const nextOrder=()=>{const o=S.products.map(p=>p.order).filter(x=>typeof x==="number");return o.length?Math.max(...o)+1:0};
-const activeProducts = () => S.products.filter(p=>p.active!==false).sort(prodCmp);
+/* 品項分年級：沒標年級的（舊品項）算一年級；二年級自己新增的標成二年級 */
+const prodGrade=p=>String((p&&p.grade)||"1");
+const gradeProducts=(g=S.grade)=>g==="all"?S.products.slice():S.products.filter(p=>prodGrade(p)===g);
+const activeProducts = (g=S.grade) => gradeProducts(g).filter(p=>p.active!==false).sort(prodCmp);
 const effPrice = p => (p.onSpecial && p.specialPrice!=null && p.specialPrice!=="") ? Number(p.specialPrice) : Number(p.price||0);
 const weekPrice = p => { const w=S.week&&S.week.prices; return (w && w[p.id]!=null) ? Number(w[p.id]) : effPrice(p); };
 const tallies = () => (S.week && S.week.tallies) || {};
@@ -544,8 +547,8 @@ function addProductForm(){
 
 /* ===== 品項與特價 ===== */
 function viewSpecial(){
-  const all=S.products.slice().sort((a,b)=>(a.active===false)-(b.active===false)||prodCmp(a,b));
-  let h=`<div class="sechead"><h2>品項與特價</h2><p>改價格或開關特價後，會同步更新「目前選取週」的單價；之前的週次維持當時的價格，帳不會亂。停售的品項會從登記表隱藏，但保留歷史紀錄。</p></div>`;
+  const all=gradeProducts().sort((a,b)=>(a.active===false)-(b.active===false)||prodCmp(a,b));
+  let h=`<div class="sechead"><h2>品項與特價 <span class="tag ${S.grade==="2"?"sis":"bro"}">${GRADE_NAME[S.grade]}</span></h2><p>一年級、二年級的品項分開管理，互不影響。</p><p>改價格或開關特價後，會同步更新「目前選取週」的單價；之前的週次維持當時的價格，帳不會亂。停售的品項會從登記表隱藏，但保留歷史紀錄。</p></div>`;
   h+=sampleBanner();
   const onSale=all.filter(p=>p.onSpecial&&p.active!==false);
   h+=`<div class="tiles"><div class="tile"><div class="k">上架品項</div><div class="v">${all.filter(p=>p.active!==false).length}</div></div>
@@ -1053,7 +1056,7 @@ function closeDrawer(){flushDraft();S.openStudent=null;$("#drawerRoot").innerHTM
 function renderDrawer(){
   const st=S.students.find(s=>s.id===S.openStudent); if(!st){$("#drawerRoot").innerHTML="";return}
   const root=$("#drawerRoot");
-  const ps=activeProducts(); const paid=((S.week&&S.week.paid)||{})[st.id];
+  const ps=activeProducts(gradeOf(st)); const paid=((S.week&&S.week.paid)||{})[st.id];
   let sum=0,cnt=0; for(const p of S.products){const q=Number(S.draft[p.id]||0);sum+=q*weekPrice(p);cnt+=q}
   if(!root.firstChild){
     root.innerHTML=`<div class="drawer-bg" data-act="closeDrawer"></div><aside class="drawer" role="dialog" aria-modal="true" aria-label="學員登記"><div class="dh"></div><div class="db"></div><div class="df"></div></aside>`;
@@ -1167,7 +1170,7 @@ document.addEventListener("submit",async e=>{
 });
 document.addEventListener("change",e=>{const t=e.target;if(!t.dataset)return;S.pickedProd=S.pickedProd||new Set();
   if(t.dataset.pickprod!=null){t.checked?S.pickedProd.add(t.dataset.pickprod):S.pickedProd.delete(t.dataset.pickprod);S.confirmBulkProd=null;render();return}
-  if(t.dataset.pickprodall!=null){S.products.forEach(p=>t.checked?S.pickedProd.add(p.id):S.pickedProd.delete(p.id));S.confirmBulkProd=null;render()}});
+  if(t.dataset.pickprodall!=null){gradeProducts().forEach(p=>t.checked?S.pickedProd.add(p.id):S.pickedProd.delete(p.id));S.confirmBulkProd=null;render()}});
 document.addEventListener("click",async e=>{const a=e.target.closest&&e.target.closest("[data-act]");if(!a)return;const act=a.dataset.act;S.pickedProd=S.pickedProd||new Set();
   if(act==="pickProdDel"){S.confirmBulkProd="del";render()}
   else if(act==="pickProdMerge"){S.confirmBulkProd="merge";render()}
@@ -1188,6 +1191,7 @@ document.addEventListener("click",async e=>{const a=e.target.closest&&e.target.c
 async function addProduct(d){
   if(!S.db){toast("未連上資料庫");return}
   if(typeof d.order!=="number")d=Object.assign({order:nextOrder()},d);
+  if(!d.grade)d=Object.assign({grade:S.grade==="2"?"2":"1"},d);
   try{const ref=await S.db.collection("products").add(Object.assign({active:true,onSpecial:false,specialPrice:null,createdAt:new Date().toISOString()},d));
     if(S.weekExists) await weekUpdate({prices:{[ref.id]:Number(d.price)}});return ref.id}catch(e){handleWriteErr(e)}
 }
@@ -1198,13 +1202,13 @@ async function upsertProducts(rows){if(!S.db){toast("未連上資料庫");return
   // 同一批裡重複的品名：後面的蓋過前面的
   const nk=prodKey;const dd=new Map();for(const r of rows)dd.set(nk(r.name),r);rows=[...dd.values()];
   const done=new Set();let skip=0;
-  for(const r of rows){const ex=S.products.find(p=>nk(p.name)===nk(r.name));
+  for(const r of rows){const ex=gradeProducts().find(p=>nk(p.name)===nk(r.name));
     if(ex&&ex.active===false){skip++;continue}
     const order=i++;
     try{if(ex){done.add(ex.id);const d={price:r.price,order,pastedAt:new Date().toISOString()};if(r.expiry)d.expiry=r.expiry;if(ex.active===false)d.active=true;await S.db.doc("products/"+ex.id).update(d);if(S.weekExists&&!ex.onSpecial&&Number(ex.price)!==r.price)await weekUpdate({prices:{[ex.id]:r.price}});upd++}
       else{const nid=await addProduct({name:r.name,price:r.price,expiry:r.expiry||null,order,pastedAt:new Date().toISOString()});if(nid)done.add(nid);add++}}catch(e){handleWriteErr(e);break}}
   // 沒有出現在這次貼上的品項，排在後面（維持原本的先後）
-  try{let k=i;for(const p of S.products.filter(p=>!done.has(p.id)).sort(prodCmp)){if(p.order!==k)await S.db.doc("products/"+p.id).update({order:k});k++}}catch(e){}
+  try{let k=i;for(const p of gradeProducts().filter(p=>!done.has(p.id)).sort(prodCmp)){if(p.order!==k)await S.db.doc("products/"+p.id).update({order:k});k++}}catch(e){}
   toast(`品項：新增 ${add} 項、更新 ${upd} 項`+(skip?`，略過停售 ${skip} 項`:""));setTimeout(()=>dedupeProducts(),1500)}
 /* 品名比對：全形半形一樣、去掉空白、「兩」當「2」 */
 function prodKey(n){return String(n||"").normalize("NFKC").replace(/\s+/g,"").replace(/兩/g,"2").toLowerCase()}
@@ -1225,7 +1229,7 @@ function scheduleDedupe(){clearTimeout(dedupeTimer);dedupeTimer=setTimeout(()=>d
 async function dedupeProducts(){
   if(dedupeBusy||!S.db||!S.weeksLoaded||!(S.isAdmin||S.lockGrade)||!S.canWrite)return 0;
   const G={};
-  for(const p of S.products){const k=prodKey(p.name);if(!k)continue;(G[k]=G[k]||[]).push(p)}
+  for(const p of S.products){let k=prodKey(p.name);if(!k)continue;k=prodGrade(p)+"|"+k;(G[k]=G[k]||[]).push(p)}
   const dups=Object.values(G).filter(g=>g.length>1);if(!dups.length)return 0;
   dedupeBusy=true;let removed=0;
   try{for(const g of dups){const K=pickKeeper(g);for(const D of g)if(D.id!==K.id){await mergeProductInto(K,D);removed++}}
@@ -1296,7 +1300,7 @@ async function downloadPrint(){
 }
 async function exportBill(){
   if(!S.dl){toast("這個檢視無法下載檔案");return}
-  const T=tallies(),paid=(S.week&&S.week.paid)||{};const ps=S.products.filter(p=>p.active!==false).sort(prodCmp);
+  const T=tallies(),paid=(S.week&&S.week.paid)||{};const ps=activeProducts();
   const q=v=>`"${String(v??"").replace(/"/g,'""')}"`;
   let rows=[["週次","生活組","學號","姓名","弟兄/姊妹",...ps.map(p=>p.name),"件數","應收","已收"].map(q).join(",")];
   for(const st of gradeStudents().sort((a,b)=>a.group-b.group||String(a.sid).localeCompare(String(b.sid)))){const t=studentTotal(st.id);
