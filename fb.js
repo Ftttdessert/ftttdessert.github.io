@@ -72,9 +72,9 @@
       const sid = document.getElementById("g-sid").value.trim(), name = document.getElementById("g-sname").value.trim();
       if (!sid || !name) { msg("請填學號和名字。"); return; }
       pendingCode = document.getElementById("g-scode").value.trim(); pendingSid = sid;
-      try { localStorage.setItem("lookupQ", sid); } catch (e) { }
+      try { localStorage.setItem("lookupQ", /^輔訓$/.test(sid) ? name : sid); } catch (e) { }
       msg("登入中…", true);
-      const email = sidEmail(sid), pw = sidPass(sid, name);
+      const email = sidEmail(/^輔訓$/.test(sid) ? sid + ":" + normName(name) : sid), pw = sidPass(sid, name);
       try { await auth.signInWithEmailAndPassword(email, pw); return; }
       catch (e) { if (!e || !/invalid-credential|user-not-found|wrong-password|invalid-login/.test(e.code || "")) { msg(errText(e)); return; } }
       try {
