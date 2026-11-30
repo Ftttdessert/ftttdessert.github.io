@@ -1,4 +1,4 @@
-/* 點心部帳本：登入、通行碼、Firebase 資料庫連接。
+/* 點心室：登入、通行碼、Firebase 資料庫連接。
    這個檔案把 Firebase 包裝成帳本程式原本用的介面（db / user / downloads），帳本本身不用改。 */
 (function () {
   "use strict";
@@ -9,7 +9,7 @@
   function msg(t, ok) { const m = document.getElementById("g-msg"); if (m) { m.textContent = t || ""; m.className = "g-msg" + (ok ? " ok" : ""); } }
 
   if (!window.firebase || !cfg.apiKey || /請貼上/.test(cfg.apiKey)) {
-    show(`<h1>點心部帳本</h1><p>${window.firebase ? "還沒填 Firebase 設定。請打開 <b>firebase-config.js</b>，貼上 Firebase 主控台給你的設定（部署教學第 3 步）。" : "無法載入 Firebase 程式，請確認網路連線後重新整理。"}</p>`);
+    show(`<h1>點心室</h1><p>${window.firebase ? "還沒填 Firebase 設定。請打開 <b>firebase-config.js</b>，貼上 Firebase 主控台給你的設定（部署教學第 3 步）。" : "無法載入 Firebase 程式，請確認網路連線後重新整理。"}</p>`);
     return;
   }
 
@@ -36,7 +36,7 @@
 
   /* ---------- 登入畫面 ---------- */
   function showLogin() {
-    show(`<h1>點心部帳本</h1>
+    show(`<h1>點心室</h1>
       <p class="g-muted">請先登入。第一次登入的人，要再輸入負責人給的「通行碼」。</p>
       <button class="btn pri g-big" id="g-google">用 Google 帳號登入</button>
       <div class="g-or"><span>或用 Email</span></div>
@@ -124,7 +124,7 @@
     if (u.email && !u.displayName && !force) { /* Email 帳號沒填名字也沒關係 */ }
     fs.doc("profiles/" + u.uid).set({ name: nameOf(u), email: (u.email || "").toLowerCase(), at: new Date().toISOString() }, { merge: true }).catch(() => { });
     // 負責人：安全規則只讓負責人讀「通行碼」，讀得到就是負責人
-    show(`<h1>點心部帳本</h1><p class="g-muted">正在確認你的身分…</p>`);
+    show(`<h1>點心室</h1><p class="g-muted">正在確認你的身分…</p>`);
     try { await fs.doc("secret/gate").get(); owner = true; try { localStorage.setItem("owner:" + u.uid, "1"); } catch (e) { } }
     catch (e) {
       if (e && e.code === "permission-denied") { try { localStorage.removeItem("owner:" + u.uid); } catch (x) { } }
