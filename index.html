@@ -539,6 +539,10 @@ function viewSpecial(){
   h+=`<div class="tiles"><div class="tile"><div class="k">上架品項</div><div class="v">${all.filter(p=>p.active!==false).length}</div></div>
      <div class="tile"><div class="k">特價中</div><div class="v">${onSale.length}</div><div class="s">${onSale.map(p=>esc(p.name)).join("、")||"目前沒有"}</div></div>
      <div class="tile alert"><div class="k">30 天內到期／已過期</div><div class="v">${all.filter(p=>p.active!==false&&daysUntil(p.expiry)!=null&&daysUntil(p.expiry)<30).length}</div></div></div>`;
+  {const exp=all.filter(p=>p.active!==false&&daysUntil(p.expiry)!=null&&daysUntil(p.expiry)<30);
+   const saleTxt="目前特價品項：\n"+onSale.map(p=>`${p.name}：特價 ${money(effPrice(p))}（原價 ${money(p.price)}）`).join("\n");
+   const expTxt="30 天內到期／已過期：\n"+exp.map(p=>`${p.name}：${p.expiry}（${daysUntil(p.expiry)<0?"已過期":"剩 "+daysUntil(p.expiry)+" 天"}）`).join("\n");
+   if(onSale.length||exp.length) h+=`<div class="form-inline">${onSale.length?`<button class="btn sm" data-act="copyBlock" data-copy="${esc(saleTxt)}">複製特價品項</button>`:""}${exp.length?`<button class="btn sm" data-act="copyBlock" data-copy="${esc(expTxt)}">複製快到期品項</button>`:""}</div>`;}
   if(all.length){
     h+=`<div class="tablebox"><table><thead><tr><th>品名</th><th>有效日期</th><th class="r">原價</th><th>特價</th><th class="r">特價價格</th><th class="r">目前售價</th><th>狀態</th><th></th></tr></thead><tbody>`;
     for(const p of all){
@@ -579,14 +583,16 @@ function viewRanking(){
   const sold=rows.filter(r=>r.t>0).sort((a,b)=>b.t-a.t);
   const max=sold.length?sold[0].t:1;
   const top=(key,label,cls)=>{const L=rows.filter(r=>r[key]>0).sort((a,b)=>b[key]-a[key]).slice(0,5);return `<div class="panel"><h3 style="margin-bottom:8px"><span class="tag ${cls}">${label}</span> 前五名</h3>${L.length?`<ol style="margin:0;padding-left:20px">${L.map(r=>`<li><b>${esc(r.p.name)}</b> <span class="num muted">${r[key]} 件</span></li>`).join("")}</ol>`:'<p class="muted" style="margin:0">本週還沒有畫記</p>'}</div>`};
-  const missing=rows.filter(r=>r.sold!=null&&r.sold>r.t).map(r=>Object.assign({miss:r.sold-r.t},r)).sort((a,b)=>b.miss-a.miss||b.miss*b.pr-a.miss*a.pr);
-  h+=`<h3>本週少畫記的品項${dueKnown?`（${missing.length} 項）`:""}</h3>`;
-  if(!dueKnown) h+=`<div class="empty">要先在「點收貨表」填本週盤點，才算得出哪些品項少畫記。</div>`;
-  else if(!missing.length) h+=`<div class="notice">已點貨的品項，畫記都和點貨相符，沒有少畫記。</div>`;
-  else{const mc=missing.reduce((a,r)=>a+r.miss,0),mm=missing.reduce((a,r)=>a+r.miss*r.pr,0);
-    h+=`<div class="tablebox"><table><thead><tr><th>品項</th><th class="r">點貨售出</th><th class="r">實際畫記</th><th class="r">少畫記</th><th class="r">單價</th><th class="r">少收金額</th></tr></thead><tbody>
-    ${missing.map(r=>`<tr><td><b>${esc(r.p.name)}</b></td><td class="r num">${r.sold}</td><td class="r num">${r.t}</td><td class="r num diff-bad"><b>${r.miss}</b></td><td class="r num">${money(r.pr)}</td><td class="r num diff-bad">${money(r.miss*r.pr)}</td></tr>`).join("")}
-    </tbody><tfoot><tr><td>合計</td><td></td><td></td><td class="r num diff-bad">${mc} 件</td><td></td><td class="r num diff-bad">${money(mm)}</td></tr></tfoot></table></div>`}
+  // 每個品項缺多少（點貨售出 − 實際畫記），全部列出
+  const MR=rows.map(r=>Object.assign({miss:r.sold==null?null:Math.max(0,r.sold-r.t)},r));
+  const missing=MR.filter(r=>r.miss>0);const mc=missing.reduce((a,r)=>a+r.miss,0),mm=missing.reduce((a,r)=>a+r.miss*r.pr,0);
+  const missTxt=`${weekLabel(S.weekKey)} ${GRADE_NAME[S.grade]||""} 少畫記的品項：\n`+(missing.length?missing.map(r=>`${r.p.name}：缺 ${r.miss} 件（${money(r.miss*r.pr)}）`).join("\n")+`\n合計缺 ${mc} 件，少收 ${money(mm)}`:"沒有");
+  const allTxt=`${weekLabel(S.weekKey)} ${GRADE_NAME[S.grade]||""} 每個品項缺多少：\n`+MR.map(r=>`${r.p.name}：${r.miss==null?"未點貨":"缺 "+r.miss+" 件"}`).join("\n");
+  h+=`<div class="sechead"><h3>每個品項缺多少（少畫記）${dueKnown?`：共缺 ${mc} 件、少收 ${money(mm)}`:""}</h3><div class="form-inline">${missing.length?`<button class="btn sm" data-act="copyBlock" data-copy="${esc(missTxt)}">複製缺的品項</button>`:""}<button class="btn sm" data-act="copyBlock" data-copy="${esc(allTxt)}">複製全部品項</button></div></div>`;
+  if(!dueKnown) h+=`<p class="muted" style="margin:0;font-size:13px">要先在「點收貨表」填本週盤點，才算得出缺多少；還沒點貨的品項顯示「未點貨」。</p>`;
+  h+=`<div class="tablebox"><table><thead><tr><th>品項</th><th class="r">點貨售出</th><th class="r">實際畫記</th><th class="r">缺（少畫記）</th><th class="r">單價</th><th class="r">少收金額</th></tr></thead><tbody>
+    ${MR.map(r=>`<tr ${r.miss>0?'style="background:var(--bad-soft)"':""}><td><b>${esc(r.p.name)}</b></td><td class="r num">${r.sold==null?'<span class="muted">未點貨</span>':r.sold}</td><td class="r num">${r.t}</td><td class="r num ${r.miss>0?"diff-bad":""}">${r.miss==null?"—":r.miss>0?`<b>${r.miss}</b>`:"0"}</td><td class="r num">${money(r.pr)}</td><td class="r num ${r.miss>0?"diff-bad":""}">${r.miss>0?money(r.miss*r.pr):"—"}</td></tr>`).join("")}
+    </tbody><tfoot><tr><td>合計</td><td></td><td></td><td class="r num diff-bad">${mc} 件</td><td></td><td class="r num diff-bad">${money(mm)}</td></tr></tfoot></table></div>`;
   h+=`<div class="grid2">${top("b","弟兄","bro")}${top("s","姊妹","sis")}</div>`;
   h+=`<h3>本週暢銷排行</h3>`;
   if(sold.length){
@@ -595,7 +601,7 @@ function viewRanking(){
     </tbody></table></div>`;
   } else h+=`<div class="empty">本週還沒有任何畫記。到「每週登記表」輸入後會自動排名。</div>`;
   const unsold=rows.filter(r=>r.t===0&&!(r.sold>0));
-  h+=`<h3>本週未售出（${unsold.length} 項）</h3>`;
+  h+=`<div class="sechead"><h3>本週未售出（${unsold.length} 項）</h3>${unsold.length?`<button class="btn sm" data-act="copyBlock" data-copy="${esc(`${weekLabel(S.weekKey)} 未售出的品項：\n`+unsold.map(r=>r.p.name+(r.p.expiry?`（有效 ${r.p.expiry}）`:"")).join("\n"))}">複製未售出品項</button>`:""}</div>`;
   h+=unsold.length?`<div class="tablebox"><table><thead><tr><th>品項</th><th>有效日期</th><th class="r">目前庫存</th><th class="r">售價</th></tr></thead><tbody>${unsold.map(r=>{const stock=stockInfo(r.p.id).stock;return `<tr class="${expCls(r.p.expiry)}"><td><b>${esc(r.p.name)}</b></td><td>${esc(r.p.expiry||"—")} ${expTag(r.p.expiry)}</td><td class="r num">${stock||"—"}</td><td class="r num">${money(r.pr)}</td></tr>`}).join("")}</tbody></table></div><p class="muted" style="margin:0;font-size:13px">滯銷又快到期的品項，可以到「品項與特價」開特價出清。</p>`:`<div class="empty">每一樣都有賣出，太好了。</div>`;
   return h;
 }
@@ -719,7 +725,8 @@ function printableHTML(groupSel){
 function weeklyPrint(){
   const opts=`<option value="all" ${S.printGroup==="all"?"selected":""}>全部生活組（每組一張 A3）</option>`+S.config.groups.map((g,i)=>`<option value="${i+1}" ${String(S.printGroup)===String(i+1)?"selected":""}>${esc(g)}</option>`).join("");
   let h=`<div class="panel form-inline"><label>列印範圍<select id="printGroup">${opts}</select></label>
-    <button class="btn pri" data-act="downloadPrint">下載可列印的登記表（HTML）</button>
+    <button class="btn pri" data-act="downloadPdf">下載 PDF（A3 橫式）</button>
+    <button class="btn" data-act="downloadPrint">下載 HTML 版</button>
     <span class="muted" style="font-size:13px">下載後用瀏覽器開啟，按 ⌘P／Ctrl+P 列印。A3 橫式，每個生活組印成一張；學員在上、品項在左，另留 2 欄空白給新學員。列印時紙張請選 A3。</span></div>`;
   h+=`<div class="printprev">${printableHTML(S.printGroup==="all"?"1":S.printGroup)}</div>`;
   if(S.printGroup==="all") h+=`<p class="muted" style="margin:0;font-size:13px">預覽只顯示第一組，下載檔會包含全部六組。</p>`;
@@ -1085,6 +1092,8 @@ document.addEventListener("click",async e=>{
   else if(act==="rmAccYes"){const m=Object.assign({},S.access);delete m[a.dataset.id];S.confirmRm=null;await saveAccess(m)}
   else if(act==="delPur"){await weekUpdate({finance:{[a.dataset.g]:{purchases:{[a.dataset.id]:null}}}});toast("已刪除")}
   else if(act==="copyUnpaid")copyText(unpaidText(a.dataset.g,a.dataset.mode));
+  else if(act==="copyBlock")copyText(a.dataset.copy||"");
+  else if(act==="downloadPdf")downloadPrintPdf();
 });
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&S.openStudent)closeDrawer()});
 document.addEventListener("input",e=>{const t=e.target;if(t.dataset.semf){S.semDraft[Number(t.dataset.i)][t.dataset.semf]=t.value;return}if(t.id==="accSearch"){runSearch(t.value.trim());return}if(t.dataset.qin!=null){setQty(t.dataset.qin,t.value)}});
@@ -1144,7 +1153,9 @@ function splitLine(l){return l.split(/[,，\t]/).map(s=>s.trim()).filter((s,i,a)
 function normDate2(s){const d=normDate(s);if(d)return d;const m=String(s||"").match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/);if(!m)return null;const y=m[3].length===2?"20"+m[3]:m[3];return `${y}-${pad(m[1])}-${pad(m[2])}`}
 function prodRowsFromLines(lines){const out=[];for(const l of lines){const c=splitLine(l);if(!c.length)continue;const name=String(c[0]||"").trim();const price=numOrNull(String(c[1]??"").replace(/[^\d.]/g,""));if(!name||price==null||/^(品名|品項|名稱)$/.test(name))continue;out.push({name,price,expiry:normDate2(c[2])})}return out}
 async function upsertProducts(rows){if(!S.db){toast("未連上資料庫");return}let add=0,upd=0;const base=nextOrder();let i=0;
-  for(const r of rows){const ex=S.products.find(p=>String(p.name).trim()===r.name);const order=base+(i++);
+  // 同一批裡重複的品名：後面的蓋過前面的
+  const nk=n=>String(n||"").replace(/\s+/g,"").toLowerCase();const dd=new Map();for(const r of rows){dd.delete(nk(r.name));dd.set(nk(r.name),r)}rows=[...dd.values()];
+  for(const r of rows){const ex=S.products.find(p=>nk(p.name)===nk(r.name));const order=base+(i++);
     try{if(ex){const d={price:r.price,order};if(r.expiry)d.expiry=r.expiry;if(ex.active===false)d.active=true;await S.db.doc("products/"+ex.id).update(d);if(S.weekExists&&!ex.onSpecial&&Number(ex.price)!==r.price)await weekUpdate({prices:{[ex.id]:r.price}});upd++}
       else{await addProduct({name:r.name,price:r.price,expiry:r.expiry||null,order});add++}}catch(e){handleWriteErr(e);break}}
   toast(`品項：新增 ${add} 項、更新 ${upd} 項`)}
@@ -1159,11 +1170,11 @@ async function importProdFile(f){if(!window.XLSX){toast("Excel 元件沒有載�
   if(!rows.length){toast("檔案裡沒有找到「品名、價格」");return}await upsertProducts(rows)}
 function normDate(s){if(!s)return null;const m=String(s).match(/(\d{4})[\/\-.](\d{1,2})[\/\-.](\d{1,2})/);return m?`${m[1]}-${pad(m[2])}-${pad(m[3])}`:null}
 async function bulkStudents(){
-  const lines=$("#bulkStu").value.split(/\n/).map(l=>l.trim()).filter(Boolean);let n=0,bad=0;
+  const lines=$("#bulkStu").value.split(/\n/).map(l=>l.trim()).filter(Boolean);let n=0,bad=0;const made={};
   for(const l of lines){let [g,name,sid,gender,gr]=splitLine(l);const gi=Number(String(g).replace(/[^\d]/g,""));
     if(!(gi>=1&&gi<=6)||!name){bad++;continue}
     const data={group:gi,name,sid:sid||"",gender:/姊|女/.test(gender||"")?"姊妹":"弟兄"};const pg=parseGrade(gr);if(pg)data.grade=pg;
-    try{const ex=sid&&S.students.find(s=>s.sid===sid);if(ex)await S.db.doc("students/"+ex.id).update(data);else await S.db.collection("students").add(data);n++}catch(e){handleWriteErr(e);break}}
+    try{const k=String(sid||"").trim().toLowerCase();const ex=k&&(made[k]?{id:made[k]}:S.students.find(s=>String(s.sid||"").trim().toLowerCase()===k));if(ex)await S.db.doc("students/"+ex.id).update(data);else{const ref=await S.db.collection("students").add(data);if(k)made[k]=ref.id}n++}catch(e){handleWriteErr(e);break}}
   $("#bulkStu").value="";toast(`已加入／更新 ${n} 位`+(bad?`，${bad} 行格式不對略過`:""));
 }
 async function loadSample(){
@@ -1178,6 +1189,25 @@ async function clearSample(){
   for(const p of S.products.filter(p=>p.sample)){try{await S.db.doc("products/"+p.id).delete()}catch(e){}}
   for(const s of S.students.filter(s=>s.sample)){try{await S.db.doc("students/"+s.id).delete()}catch(e){}}
   toast("範例資料已清除");
+}
+function loadScriptOnce(src){return new Promise((res,rej)=>{const old=[...document.scripts].find(s=>s.src===src);if(old&&old.dataset.ok){res();return}const s=old||document.createElement("script");s.src=src;s.onload=()=>{s.dataset.ok="1";res()};s.onerror=()=>rej(new Error("load"));if(!old)document.head.appendChild(s)})}
+async function downloadPrintPdf(){
+  if(!S.dl){toast("這個檢視無法下載檔案");return}
+  toast("正在產生 PDF，請稍等…");
+  try{await loadScriptOnce("https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js");await loadScriptOnce("https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js")}catch(e){toast("PDF 元件載入失敗，請確認網路後再試");return}
+  const W=1587,H=1123,n=activeProducts().length;const rowH=Math.max(22,Math.min(52,Math.floor((H-60-110-30)/(n+1))));
+  const box=document.createElement("div");box.style.cssText=`position:fixed;left:-20000px;top:0;width:${W}px;background:#fff;color:#000;font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif`;
+  box.innerHTML=`<style>.ph{display:flex;justify-content:space-between;font-weight:700;font-size:18px;margin-bottom:8px}table{border-collapse:collapse;width:100%;table-layout:fixed;font-size:14px}th,td{border:1px solid #333;padding:2px 4px;overflow:hidden}th{font-size:13px;text-align:center;vertical-align:bottom;line-height:1.25}th:first-child{width:130px}th:nth-child(2){width:52px}.foot{font-size:12px;color:#444;margin:6px 0 0}tbody td{height:${rowH}px}</style>`+printableHTML(S.printGroup);
+  document.body.appendChild(box);
+  try{const pages=[...box.querySelectorAll(".page")];if(!pages.length){toast("沒有可以輸出的名單");return}
+    const pdf=new window.jspdf.jsPDF({orientation:"landscape",unit:"mm",format:"a3"});
+    for(let i=0;i<pages.length;i++){const pg=pages[i];pg.style.cssText=`width:${W}px;height:${H}px;padding:30px;box-sizing:border-box;background:#fff;overflow:hidden`;
+      const c=await window.html2canvas(pg,{scale:1.6,backgroundColor:"#ffffff",logging:false});
+      if(i)pdf.addPage("a3","landscape");pdf.addImage(c.toDataURL("image/jpeg",0.9),"JPEG",0,0,420,297)}
+    const data=new Uint8Array(pdf.output("arraybuffer"));
+    try{await S.dl.save({filename:`點心登記表_${S.weekKey}.pdf`,data});toast(`PDF 已下載（${pages.length} 頁）`)}catch(e){if(e&&e.code!=="declined")toast("下載失敗："+(e.code||""))}
+  }catch(e){console.error(e);toast("產生 PDF 失敗，請改用 HTML 版列印")}
+  finally{box.remove()}
 }
 async function downloadPrint(){
   if(!S.dl){toast("這個檢視無法下載檔案");return}
@@ -1234,10 +1264,12 @@ async function importRosterFile(file){
   if(!window.XLSX){S.importMsg=`<div class="notice bad">讀取 Excel 的元件沒有載入成功，請重新整理頁面再試；或改用下方「貼上」的方式。</div>`;render();return}
   S.importMsg=`<div class="notice">正在讀取「${esc(file.name)}」…</div>`;render();
   let parsed;try{const buf=await file.arrayBuffer();parsed=parseRosterWorkbook(XLSX.read(buf,{type:"array"}))}catch(e){S.importMsg=`<div class="notice bad">這個檔案讀不出來，請確認是 Excel 或 CSV 檔。</div>`;render();return}
-  const {out,skipped}=parsed;let add=0,upd=0,del=0,noG=0;const seen=new Set();
+  const {out,skipped}=parsed;let add=0,upd=0,del=0,noG=0;const seen=new Set();const made={};const sk=x=>String(x||"").trim().toLowerCase();
   for(const r of out){const data={group:r.group,name:r.name,sid:r.sid,gender:r.gender||"弟兄"};if(r.grade)data.grade=r.grade;else if(S.grade!=="all")data.grade=S.grade;if(!r.gender)noG++;
-    const ex=(r.sid&&S.students.find(s=>s.sid===r.sid))||S.students.find(s=>!s.sid&&s.name===r.name&&Number(s.group)===r.group)||(!r.sid&&S.students.find(s=>s.name===r.name&&Number(s.group)===r.group));
-    try{if(ex){seen.add(ex.id);await S.db.doc("students/"+ex.id).update(data);upd++}else{const ref=await S.db.collection("students").add(data);seen.add(ref.id);add++}}catch(e){handleWriteErr(e);break}}
+    // 同一個學號（或沒有學號時同組同名）：後面的蓋過前面的
+    const mk=r.sid?"s:"+sk(r.sid):"n:"+r.group+":"+String(r.name).trim();
+    const ex=(made[mk]?{id:made[mk]}:null)||(r.sid&&S.students.find(s=>sk(s.sid)===sk(r.sid)))||S.students.find(s=>!s.sid&&s.name===r.name&&Number(s.group)===r.group)||(!r.sid&&S.students.find(s=>s.name===r.name&&Number(s.group)===r.group));
+    try{if(ex){seen.add(ex.id);await S.db.doc("students/"+ex.id).update(data);upd++}else{const ref=await S.db.collection("students").add(data);seen.add(ref.id);made[mk]=ref.id;add++}}catch(e){handleWriteErr(e);break}}
   if(S.replaceRoster&&out.length){for(const st of S.students.slice()){if(!seen.has(st.id)){try{await S.db.doc("students/"+st.id).delete();del++}catch(e){}}}}
   S.importMsg=`<div class="notice" style="background:var(--accent-soft)"><b>「${esc(file.name)}」匯入完成：</b>新增 ${add} 位、更新 ${upd} 位${del?`、刪除 ${del} 位`:""}。
     ${noG?`<br>有 ${noG} 位沒有標示弟兄／姊妹，先當作弟兄，請在下方名單修改。`:""}
