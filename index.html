@@ -403,12 +403,12 @@ function buildBackupSheets(){
   const sh={};
   sh["品項"]=[["品名","原價","特價中","特價價格","目前售價","有效日期","狀態"],...P.slice().sort(prodCmp).map(p=>[p.name,p.price??"",p.onSpecial?"是":"",p.specialPrice??"",effPrice(p),p.expiry||"",p.active===false?"停售":"販售中"])];
   sh["學員名單"]=[["年級","生活組","學號","姓名","弟兄/姊妹"],...S.students.slice().sort((a,b)=>gradeOf(a).localeCompare(gradeOf(b))||a.group-b.group||String(a.sid||"").localeCompare(String(b.sid||""))).map(st=>[GRADE_NAME[gradeOf(st)],gname(st),st.sid||"",st.name,st.gender||"弟兄"])];
-  const stock=[["週次（週一）","年級","樓層","品項","上週盤點（手動填）","本週進貨","本週上架","本週盤點"]];
+  const stock=[["週次（週一）","年級","樓層","品項","本週進貨","上週盤點（手動填）","本週上架","本週盤點"]];
   const tal=[["週次（週一）","年級","生活組","學號","姓名","弟兄/姊妹","品項","數量","單價","金額","已收款"]];
   const bill=[["週次（週一）","年級","生活組","學號","姓名","弟兄/姊妹","件數","應收","已收款"]];
   const fin=[["週次（週一）","年級","類別","品項","數量","金額"]];
   for(const w of W){
-    for(const pid of Object.keys(w.stock||{}))for(const [lk,ln] of LOCS){const r=rawStock(w,pid,lk);if(r.open==null&&r.recv==null&&r.close==null&&r.buy==null)continue;stock.push([w.key,floorGrade[lk],ln,pn(pid),r.open??"",r.buy??"",r.recv??"",r.close??""])}
+    for(const pid of Object.keys(w.stock||{}))for(const [lk,ln] of LOCS){const r=rawStock(w,pid,lk);if(r.open==null&&r.recv==null&&r.close==null&&r.buy==null)continue;stock.push([w.key,floorGrade[lk],ln,pn(pid),r.buy??"",r.open??"",r.recv??"",r.close??""])}
     const paid=w.paid||{};
     for(const sid of Object.keys(w.tallies||{})){const st=stById(sid);const t=w.tallies[sid]||{};let sum=0,cnt=0;
       for(const pid of Object.keys(t)){const q=Number(t[pid]||0);if(!q)continue;const p=pById(pid);const pr=p?priceIn(w,p):Number((w.prices||{})[pid]||0);sum+=q*pr;cnt+=q;
@@ -492,8 +492,8 @@ function viewReceive(){
     const pid=esc(p.id);let pBuy=0,pStore=0,pStoreOn=false;
     const stCell=v=>v==null?'<span class="muted">—</span>':`<b class="${v<0?"diff-bad":""}">${v}</b>`;
     const locCells=curLocs().map(lk=>{const raw=rawStock(S.week,p.id,lk),pe=prevEnd(p.id,lk),sl=storeLeft(p.id,lk);pBuy+=Number(raw.buy||0);if(sl!=null){pStore+=sl;pStoreOn=true}
-      return `<td class="r lb"><input class="cell" type="number" inputmode="numeric" id="${lk}-open-${pid}" data-stock="open" data-lk="${lk}" data-pid="${pid}" value="${raw.open??""}" placeholder="${pe??0}" title="上週盤點（灰色為自動帶入）"></td>
-        <td class="r"><input class="cell" type="number" inputmode="numeric" id="${lk}-buy-${pid}" data-stock="buy" data-lk="${lk}" data-pid="${pid}" value="${raw.buy??""}" title="本週進貨"></td>
+      return `<td class="r lb"><input class="cell" type="number" inputmode="numeric" id="${lk}-buy-${pid}" data-stock="buy" data-lk="${lk}" data-pid="${pid}" value="${raw.buy??""}" title="本週進貨"></td>
+        <td class="r"><input class="cell" type="number" inputmode="numeric" id="${lk}-open-${pid}" data-stock="open" data-lk="${lk}" data-pid="${pid}" value="${raw.open??""}" placeholder="${pe??0}" title="上週盤點（灰色為自動帶入）"></td>
         <td class="r"><input class="cell" type="number" inputmode="numeric" id="${lk}-recv-${pid}" data-stock="recv" data-lk="${lk}" data-pid="${pid}" value="${raw.recv??""}"></td>
         <td class="r num after"><b>${locAvail(p.id,lk)}</b></td>
         <td class="r"><input class="cell" type="number" inputmode="numeric" id="${lk}-close-${pid}" data-stock="close" data-lk="${lk}" data-pid="${pid}" value="${raw.close??""}"></td>
@@ -502,7 +502,7 @@ function viewReceive(){
     rows+=`<tr class="${expCls(p.expiry)}">
       <td class="stick"><b>${esc(p.name)}</b> ${p.onSpecial?'<span class="tag sale">特價</span>':""}<div class="muted" style="font-size:12px">${p.expiry?esc(p.expiry)+" "+expTag(p.expiry):`<input class="date" type="date" id="exp-${pid}" data-exp="${pid}" title="有效日期">`}</div></td>
       ${locCells}
-      <td class="r num lb">${si.open}</td><td class="r num">${pBuy||""}</td><td class="r num">${si.recv||""}</td><td class="r num after"><b>${si.avail}</b></td><td class="r num">${si.close??'<span class="muted">—</span>'}</td>
+      <td class="r num lb">${pBuy||""}</td><td class="r num">${si.open}</td><td class="r num">${si.recv||""}</td><td class="r num after"><b>${si.avail}</b></td><td class="r num">${si.close??'<span class="muted">—</span>'}</td>
       <td class="r num"><b>${si.sold??(si.partial?'<span class="tag sale">未點完</span>':'<span class="muted">—</span>')}</b></td>
       <td class="r num">${stCell(pStoreOn?pStore:null)}</td>
       <td class="r num lb">${money(pr)}</td>
@@ -512,12 +512,12 @@ function viewReceive(){
       <td class="r num">${diff==null?'<span class="muted">—</span>':diff===0?'<span class="diff-ok">0</span>':`<span class="diff-bad">${diff>0?"+":""}${diff}</span>`}</td>
     </tr>`;
   }
-  const sub=`<th class="r">上週盤點</th><th class="r">本週進貨</th><th class="r">本週上架</th><th class="r after">上架後庫存</th><th class="r">本週盤點</th><th class="r">總庫存</th>`;
+  const sub=`<th class="r">本週進貨</th><th class="r">上週盤點</th><th class="r">本週上架</th><th class="r after">上架後庫存</th><th class="r">本週盤點</th><th class="r">總庫存</th>`;
   h+=`<div class="tablebox"><table class="recv">
     <thead><tr><th rowspan="2" class="stick">品項／有效日期</th>${curLocs().map(lk=>`<th colspan="6" class="c lb loc">${locName(lk)}</th>`).join("")}<th colspan="7" class="c lb tot">${curLocs().length>1?"合計":"小計"}</th><th colspan="5" class="c lb">收費對帳</th></tr>
-    <tr>${curLocs().map(()=>sub.replace('<th class="r">','<th class="r lb">')).join("")}<th class="r lb">上週盤點</th><th class="r">本週進貨</th><th class="r">本週上架</th><th class="r after">上架後庫存</th><th class="r">本週盤點</th><th class="r">售出</th><th class="r">總庫存</th><th class="r lb">單價</th><th class="r">應收（點貨）</th><th class="r">畫記數</th><th class="r">畫記金額</th><th class="r">畫記−售出</th></tr></thead>
+    <tr>${curLocs().map(()=>sub.replace('<th class="r">','<th class="r lb">')).join("")}<th class="r lb">本週進貨</th><th class="r">上週盤點</th><th class="r">本週上架</th><th class="r after">上架後庫存</th><th class="r">本週盤點</th><th class="r">售出</th><th class="r">總庫存</th><th class="r lb">單價</th><th class="r">應收（點貨）</th><th class="r">畫記數</th><th class="r">畫記金額</th><th class="r">畫記−售出</th></tr></thead>
     <tbody>${rows}</tbody>
-    <tfoot><tr><td class="stick">合計</td><td colspan="${curLocs().length*6}" class="lb"></td><td class="r num lb">${T.open}</td><td class="r num">${T.buy}</td><td class="r num">${T.recv}</td><td class="r num">${T.open+T.recv}</td><td class="r num">${T.close}</td><td class="r num">${T.sold}</td><td class="r num">${T.storeOn?T.store:"—"}</td><td class="lb"></td><td class="r num">${money(T.due)}</td><td class="r num">${T.tally}</td><td class="r num">${money(T.tallyAmt)}</td><td class="r num">${T.tally-T.sold}</td></tr></tfoot>
+    <tfoot><tr><td class="stick">合計</td><td colspan="${curLocs().length*6}" class="lb"></td><td class="r num lb">${T.buy}</td><td class="r num">${T.open}</td><td class="r num">${T.recv}</td><td class="r num">${T.open+T.recv}</td><td class="r num">${T.close}</td><td class="r num">${T.sold}</td><td class="r num">${T.storeOn?T.store:"—"}</td><td class="lb"></td><td class="r num">${money(T.due)}</td><td class="r num">${T.tally}</td><td class="r num">${money(T.tallyAmt)}</td><td class="r num">${T.tally-T.sold}</td></tr></tfoot>
   </table></div>
   <p class="muted" style="margin:0;font-size:13px">「上週盤點」只有上週點貨剩下、在架上的數量；「上架後庫存」＝上週盤點＋本週上架（架上的總數）；「總庫存」＝之前的庫存＋本週進貨−本週上架（還沒上架的數量，紅色負數代表上架比進貨多，請檢查進貨有沒有漏填）。「未點完」表示有一區還沒填本週盤點。「畫記−售出」為負數代表有人拿了沒畫記（少收）。</p>`;
   h+=addProductForm();
