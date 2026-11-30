@@ -1,5 +1,5 @@
 /* 點心室：離線快取。改了網頁後把版本號加 1，手機就會抓新版。 */
-const VERSION = "snack-ledger-v16";
+const VERSION = "snack-ledger-v17";
 const SHELL = ["./", "./index.html", "./fb.js", "./firebase-config.js", "./manifest.webmanifest", "./icons/icon-192.png", "./icons/icon-512.png", "./icons/apple-touch-icon.png"];
 const CDN = ["cdnjs.cloudflare.com", "www.gstatic.com", "fonts.googleapis.com", "fonts.gstatic.com"];
 
