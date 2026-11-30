@@ -197,8 +197,17 @@ td.stick{white-space:normal;word-break:break-word;min-width:7em;max-width:14em}
 .zoombar .zv{font-size:12px;color:var(--muted);min-width:40px;display:flex;align-items:center;justify-content:center}
 .guide-bg{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:40;display:flex;align-items:center;justify-content:center;padding:16px}
 .guide{background:var(--paper);color:var(--ink);border-radius:14px;max-width:560px;width:100%;max-height:88vh;overflow-y:auto;padding:20px 20px 16px;display:flex;flex-direction:column;gap:12px}
-.guide h2{margin:0;font-size:20px}.guide ol{margin:0;padding-left:1.3em;display:flex;flex-direction:column;gap:8px;line-height:1.55}
-.guide .gfoot{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.guide h2{margin:0;font-size:19px}
+.guide .ghead{display:flex;justify-content:space-between;align-items:baseline;gap:8px}.guide .gstep{color:var(--muted);font-size:14px;white-space:nowrap}
+.guide .gdots{display:flex;gap:6px}.guide .gdots span{flex:1;height:5px;border-radius:3px;background:var(--line)}.guide .gdots span.done{background:var(--muted)}.guide .gdots span.on{background:var(--accent)}
+.guide .gbody{font-size:17px;line-height:1.7;min-height:7.5em}
+.guide .gbtns{display:grid;grid-template-columns:1fr 1.4fr;gap:10px}.guide .gbtns .btn{min-height:48px;font-size:17px}
+.guide .gbtns .btn[disabled]{opacity:.4}
+.guide .gskip{align-self:center;font-size:13px}
+.guide .gtabs{display:flex;gap:6px;flex-wrap:wrap}.guide .gtabs button{flex:1;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:999px;padding:7px 10px;font:inherit;font-size:14px;font-weight:700;cursor:pointer}
+.guide .gtabs button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink);border-color:transparent}
+@media (max-width:600px){.guide-bg{align-items:flex-end;padding:0}.guide{border-radius:16px 16px 0 0;max-height:85vh;padding:18px 16px calc(16px + env(safe-area-inset-bottom,0px))}}
+body.guide-open .zoombar{display:none}
 html,body{margin:0}
 #gate{position:fixed;inset:0;z-index:50;background:var(--bg);display:flex;align-items:flex-start;justify-content:center;padding:calc(48px + env(safe-area-inset-top,0px)) 16px 32px;overflow:auto}
 .gate-card{width:100%;max-width:420px;background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:24px;display:flex;flex-direction:column;gap:12px}
@@ -493,7 +502,7 @@ const GUIDE={
     "你只會看到自己服事的年級；用最上面的「‹ 上週」「下週 ›」切換週次。",
     "<b>點收貨表</b>：買回來的填「本週進貨」，拿到架上的填「本週上架」，點完貨填「本週盤點」。灰色數字是自動帶入的上週盤點，不用重打。紅底＝快過期，黃底＝庫存少於 30。",
     "<b>品項與特價</b>：新增或貼上品項、改價格、開特價、填有效日期（點一下就能改，按 ✕ 清除）。",
-    "<b>每週登記表</b>：點學員名字就能幫他畫記；收到錢後勾選「已付款」。「還沒繳費」旁邊有複製按鈕，可以貼到 LINE 提醒大家。",
+    "<b>每週登記表</b>：點學員名字就能幫他畫記；收到錢後勾選「已付款」。「還沒繳費」旁邊有「複製所有人名」按鈕，可以貼到 LINE 提醒大家。",
     "<b>暢銷與未售出</b>：看哪些賣得好、哪些沒賣出、哪些快過期。",
     "<b>畫面大小</b>：右下角 A− / A＋ 可以縮小、放大；「教學」可以再看一次這份說明。"]},
   student:{t:"學員使用教學",s:[
@@ -503,11 +512,22 @@ const GUIDE={
     "如果你是<b>點心服事者</b>，打開「我是點心服事者」，選你服事的年級送出申請，負責人核准後就能使用。",
     "<b>畫面大小</b>：右下角 A− / A＋ 可以縮小、放大；「教學」可以再看一次這份說明。"]}
 };
-function showGuide(role,force){const g=GUIDE[role];if(!g)return;const root=document.getElementById("modalRoot");if(!root)return;
-  root.innerHTML=`<div class="guide-bg" id="guideBg"><div class="guide" role="dialog" aria-modal="true" aria-label="${g.t}"><h2>${g.t}</h2><ol>${g.s.map(x=>`<li>${x}</li>`).join("")}</ol>
-    <div class="gfoot"><span class="muted" style="font-size:13px">之後可以按右下角「教學」再看一次。</span><button class="btn pri" id="guideOk">我知道了</button></div></div></div>`;
-  const close=()=>{try{localStorage.setItem("guide:"+role,"1")}catch(e){}root.innerHTML=""};
-  document.getElementById("guideOk").onclick=close;document.getElementById("guideBg").onclick=e=>{if(e.target.id==="guideBg")close()}}
+function showGuide(role,force){const root=document.getElementById("modalRoot");if(!root||!GUIDE[role])return;let k=0;const own=role;
+  const roles=S.isAdmin&&!S.previewStudent?["admin","helper","student"]:[role];const RN={admin:"管理者",helper:"點心服事者",student:"學員"};
+  const close=()=>{try{localStorage.setItem("guide:"+own,"1")}catch(e){}root.innerHTML="";document.body.classList.remove("guide-open")};
+  const draw=()=>{const g=GUIDE[role],n=g.s.length,last=k===n-1;
+    root.innerHTML=`<div class="guide-bg" id="guideBg"><div class="guide" role="dialog" aria-modal="true" aria-label="${g.t}">
+      ${roles.length>1?`<div class="gtabs" role="group" aria-label="選擇要看的教學">${roles.map(r=>`<button type="button" data-grole="${r}" aria-pressed="${r===role}">${RN[r]}</button>`).join("")}</div>`:""}
+      <div class="ghead"><h2>${g.t}</h2><span class="gstep">步驟 ${k+1} / ${n}</span></div>
+      <div class="gdots" aria-hidden="true">${g.s.map((_,x)=>`<span class="${x===k?"on":x<k?"done":""}"></span>`).join("")}</div>
+      <div class="gbody">${g.s[k]}</div>
+      <div class="gbtns"><button type="button" class="btn g-big" id="gPrev" ${k===0?"disabled":""}>上一步</button><button type="button" class="btn pri g-big" id="gNext">${last?"完成":"下一步"}</button></div>
+      <button type="button" class="btn ghost sm gskip" id="gSkip">${last?"關閉":"跳過教學"}（之後可按右下角「教學」再看）</button></div></div>`;
+    document.getElementById("gPrev").onclick=()=>{if(k>0){k--;draw()}};
+    document.getElementById("gNext").onclick=()=>{if(last)close();else{k++;draw()}};
+    document.getElementById("gSkip").onclick=close;
+    root.querySelectorAll("[data-grole]").forEach(b=>b.onclick=()=>{role=b.dataset.grole;k=0;draw()});};
+  document.body.classList.add("guide-open");draw()}
 let guideShown=false;
 function maybeGuide(){if(guideShown||!S.ready)return;if(!S.isAdmin&&(!S.accessLoaded||!S.semLoaded))return;const role=roleOf();let seen=false;try{seen=localStorage.getItem("guide:"+role)==="1"}catch(e){}
   guideShown=true;if(!seen)setTimeout(()=>showGuide(role),400)}
@@ -698,7 +718,7 @@ function viewWeekly(){
   h+=`<div class="subtabs" role="group">${[["entry","點名字輸入"],["grid","表格輸入"],["bill","收費總表"],["print","列印空白表"],["roster","名單管理"]].map(([k,l])=>`<button data-sub="${k}" aria-pressed="${S.weeklySub===k}">${l}</button>`).join("")}</div>`;
   h+=sampleBanner();
   if(S.weeklySub!=="bill"&&S.weeklySub!=="roster"){const paid=(S.week&&S.week.paid)||{};const un=gradeStudents().filter(st=>!paid[st.id]&&studentTotal(st.id).sum>0);
-    h+=`<div class="panel form-inline"><b>還沒繳費：${un.length} 人${un.length?"・"+money(un.reduce((a,st)=>a+studentTotal(st.id).sum,0)):""}</b>${un.length?`<button class="btn sm pri" data-act="copyUnpaid" data-g="all" data-mode="amt">複製未繳費名單（含金額）</button><button class="btn sm" data-act="copyUnpaid" data-g="all" data-mode="names">只複製名字</button>`:`<span class="muted" style="font-size:13px">本週都繳清了（或還沒有畫記）</span>`}</div>`}
+    h+=`<div class="panel form-inline"><b>還沒繳費：${un.length} 人${un.length?"・"+money(un.reduce((a,st)=>a+studentTotal(st.id).sum,0)):""}</b>${un.length?`<button class="btn sm pri" data-act="copyUnpaid" data-g="all" data-mode="amt">複製未繳費名單（含金額）</button><button class="btn sm" data-act="copyUnpaid" data-g="all" data-mode="names">複製所有人名</button>`:`<span class="muted" style="font-size:13px">本週都繳清了（或還沒有畫記）</span>`}</div>`}
   if(S.weeklySub==="entry") h+=weeklyEntry();
   else if(S.weeklySub==="grid") h+=weeklyGrid();
   else if(S.weeklySub==="bill") h+=weeklyBill();
@@ -773,7 +793,7 @@ function unpaidPanel(){
     </div>`;
   };
   const any=gradeStudents().some(st=>!paid[st.id]&&studentTotal(st.id).sum>0);
-  return (any?`<div class="form-inline"><button class="btn pri sm" data-act="copyUnpaid" data-g="all" data-mode="amt">一次複製全部未收款名單</button><span class="muted" style="font-size:13px">可直接貼到 LINE 提醒</span></div>`:"")+`<div class="grid2">${col("弟兄")}${col("姊妹")}</div><div id="copyFallback"></div>`;
+  return (any?`<div class="form-inline"><button class="btn pri sm" data-act="copyUnpaid" data-g="all" data-mode="amt">一次複製全部未收款名單（含金額）</button><button class="btn sm" data-act="copyUnpaid" data-g="all" data-mode="names">複製所有未繳費人名</button><span class="muted" style="font-size:13px">可直接貼到 LINE 提醒</span></div>`:"")+`<div class="grid2">${col("弟兄")}${col("姊妹")}</div><div id="copyFallback"></div>`;
 }
 function unpaidText(g,mode){
   const paid=(S.week&&S.week.paid)||{};
@@ -782,6 +802,7 @@ function unpaidText(g,mode){
   const fmt=(gender,L)=>mode==="names"?L.map(x=>x.st.name).join("、"):`【${gender}尚未收款 ${L.length} 人，共 ${money(L.reduce((a,x)=>a+x.t,0))}】\n`+L.map(x=>`${x.st.name} ${money(x.t)}`).join("\n");
   if(g!=="all") return fmt(g,pick(g));
   const head=`${S.grade==="all"?"":GRADE_NAME[S.grade]+" "}點心費 ${weekLabel(S.weekKey)}\n`;
+  if(mode==="names"){const A=[...pick("弟兄"),...pick("姊妹")];return head+`還沒繳費（${A.length} 人）：`+A.map(x=>x.st.name).join("、")}
   return head+["弟兄","姊妹"].map(x=>[x,pick(x)]).filter(([,L])=>L.length).map(([x,L])=>fmt(x,L)).join("\n\n");
 }
 function copyText(text){
@@ -1071,7 +1092,7 @@ function viewFinance(){
             <tr><td>應收（依登記表，${fs.people} 人）</td><td class="r num">${money(fs.due)}</td></tr>
             <tr><td>已打勾收款</td><td class="r num">${money(fs.got)}</td></tr>
             <tr><td>本週實際收入</td><td class="r"><input class="cell" style="width:7em" type="number" inputmode="numeric" id="fin-inc-${g}" data-fininc="${g}" value="${finOf(S.week,g).income??""}" placeholder="${fs.got}"></td></tr>
-            <tr><td>未收${S.grade!=="all"&&fs.due-fs.got>0?` <button class="btn sm" data-act="copyUnpaid" data-g="all" data-mode="amt">複製未繳費名單</button>`:""}</td><td class="r num ${fs.due-fs.income>0?"diff-bad":""}">${money(Math.max(0,fs.due-fs.income))}</td></tr>
+            <tr><td>未收${S.grade!=="all"&&fs.due-fs.got>0?` <button class="btn sm" data-act="copyUnpaid" data-g="all" data-mode="amt">複製名單＋金額</button> <button class="btn sm" data-act="copyUnpaid" data-g="all" data-mode="names">複製所有人名</button>`:""}</td><td class="r num ${fs.due-fs.income>0?"diff-bad":""}">${money(Math.max(0,fs.due-fs.income))}</td></tr>
             <tr><td>奉獻款</td><td class="r"><input class="cell" style="width:7em" type="number" inputmode="numeric" id="fin-off-${g}" data-finoff="${g}" value="${finOf(S.week,g).offering??""}" placeholder="0"></td></tr>
           </tbody></table>
           <div class="netbox ${fs.net<0?"neg":""}"><span>本週結餘（收入＋奉獻 − 支出）</span><b class="num">${fs.net<0?"-":""}${money(Math.abs(fs.net))}</b></div>
