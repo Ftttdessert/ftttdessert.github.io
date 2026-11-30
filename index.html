@@ -339,7 +339,7 @@ function accValid(a){if(!a||(a.grade!=="1"&&a.grade!=="2"))return false;if(!a.se
 function semName(id){const x=S.semesters.find(y=>y.id===id);return x?x.name:"之前的學期"}
 function grantEntry(g){const cur=todaySem();return cur?{grade:g,sem:cur.id}:{grade:g}}
 function applyAccess(){
-  if(S.isAdmin){S.lockGrade=null}else{const a=S.access[S.me];S.lockGrade=accValid(a)?a.grade:null;if(S.lockGrade)S.grade=S.lockGrade}
+  if(S.isAdmin){S.lockGrade=null}else{const mk=window.FB&&window.FB.memberKey;const a=S.access[S.me]||(mk&&S.accessKeys?S.accessKeys[mk]:null);S.lockGrade=accValid(a)?a.grade:null;if(S.lockGrade)S.grade=S.lockGrade}
   if(!S.isAdmin&&(S.tab==="access"||S.tab==="finance"))S.tab="receive";
   applyGrade();
 }
@@ -407,7 +407,7 @@ function buildBackupSheets(){
         tal.push([w.key,st?GRADE_NAME[gradeOf(st)]:"",gname(st),st?st.sid||"":"",st?st.name:"（已刪除的學員）",st?st.gender||"":"",pn(pid),q,pr,q*pr,paid[sid]?"是":""])}
       if(cnt)bill.push([w.key,st?GRADE_NAME[gradeOf(st)]:"",gname(st),st?st.sid||"":"",st?st.name:"（已刪除的學員）",st?st.gender||"":"",cnt,sum,paid[sid]?"是":""])}
     for(const [g,gl] of GR){const fs=finSummary(w,g);for(const x of purchList(w,g))fin.push([w.key,gl,"進貨支出",x.item,x.qty??"",Number(x.amount||0)]);
-      if(fs.income||fs.spend||fs.due){fin.push([w.key,gl,"應收（登記表）","","",fs.due]);fin.push([w.key,gl,"實際收入","","",fs.income]);fin.push([w.key,gl,"結餘","","",fs.net])}}
+      if(fs.total||fs.spend||fs.due){fin.push([w.key,gl,"應收（登記表）","","",fs.due]);fin.push([w.key,gl,"實際收入","","",fs.income]);fin.push([w.key,gl,"奉獻款","","",fs.offering]);fin.push([w.key,gl,"結餘","","",fs.net])}}
   }
   sh["每週點貨"]=stock;sh["每週登記明細"]=tal;sh["每週收費"]=bill;sh["財務"]=fin;
   sh["學期"]=[["學期名稱","期初日期","期末日期"],...S.semesters.map(x=>[x.name,x.start,x.end])];
@@ -517,7 +517,13 @@ function addProductForm(){
     <label>原價<input id="np-price" type="number" inputmode="numeric" required style="width:6em"></label>
     <label>有效日期<input id="np-exp" type="date"></label>
     <button class="btn pri" type="submit">新增</button>
-  </form></div>`;
+  </form>
+  <details style="margin-top:10px" open><summary style="cursor:pointer;font-weight:600">一次加入很多品項（Excel 或複製貼上）</summary>
+  <div style="display:flex;flex-direction:column;gap:8px;margin-top:8px">
+    <p class="muted" style="font-size:13px;margin:0">每行一個品項：<b>品名、價格、有效日期</b>（日期可省略）。可以直接在 Excel 選這幾欄複製、貼上；或選 Excel 檔（第一列要有「品名」「價格」等欄位名稱）。同名的品項會更新價格和日期，不會重複。</p>
+    <textarea id="bulkProd" placeholder="乖乖, 20, 2026-12-31&#10;可樂, 25"></textarea>
+    <div class="form-inline"><button class="btn pri" data-act="bulkProd">加入品項</button><label class="btn">選擇 Excel 檔<input type="file" id="prodFile" accept=".xlsx,.xls,.csv" hidden></label></div>
+  </div></details></div>`;
 }
 
 /* ===== 品項與特價 ===== */
@@ -547,9 +553,6 @@ function viewSpecial(){
     h+=`</tbody></table></div>`;
   }
   h+=addProductForm();
-  h+=`<div class="panel"><h3>一次貼上多個品項</h3><p class="muted" style="font-size:13px;margin:4px 0 8px">每行一個：<code>品名, 原價, 有效日期(可省略)</code>，可直接從 Excel 複製貼上。</p>
-    <textarea id="bulkProd" placeholder="乖乖, 20, 2027-03-01&#10;科學麵, 10"></textarea>
-    <div style="margin-top:8px"><button class="btn pri" data-act="bulkProd">加入品項</button></div></div>`;
   return h;
 }
 
@@ -572,6 +575,14 @@ function viewRanking(){
   const sold=rows.filter(r=>r.t>0).sort((a,b)=>b.t-a.t);
   const max=sold.length?sold[0].t:1;
   const top=(key,label,cls)=>{const L=rows.filter(r=>r[key]>0).sort((a,b)=>b[key]-a[key]).slice(0,5);return `<div class="panel"><h3 style="margin-bottom:8px"><span class="tag ${cls}">${label}</span> 前五名</h3>${L.length?`<ol style="margin:0;padding-left:20px">${L.map(r=>`<li><b>${esc(r.p.name)}</b> <span class="num muted">${r[key]} 件</span></li>`).join("")}</ol>`:'<p class="muted" style="margin:0">本週還沒有畫記</p>'}</div>`};
+  const missing=rows.filter(r=>r.sold!=null&&r.sold>r.t).map(r=>Object.assign({miss:r.sold-r.t},r)).sort((a,b)=>b.miss-a.miss||b.miss*b.pr-a.miss*a.pr);
+  h+=`<h3>本週少畫記的品項${dueKnown?`（${missing.length} 項）`:""}</h3>`;
+  if(!dueKnown) h+=`<div class="empty">要先在「點收貨表」填本週盤點，才算得出哪些品項少畫記。</div>`;
+  else if(!missing.length) h+=`<div class="notice">已點貨的品項，畫記都和點貨相符，沒有少畫記。</div>`;
+  else{const mc=missing.reduce((a,r)=>a+r.miss,0),mm=missing.reduce((a,r)=>a+r.miss*r.pr,0);
+    h+=`<div class="tablebox"><table><thead><tr><th>品項</th><th class="r">點貨售出</th><th class="r">實際畫記</th><th class="r">少畫記</th><th class="r">單價</th><th class="r">少收金額</th></tr></thead><tbody>
+    ${missing.map(r=>`<tr><td><b>${esc(r.p.name)}</b></td><td class="r num">${r.sold}</td><td class="r num">${r.t}</td><td class="r num diff-bad"><b>${r.miss}</b></td><td class="r num">${money(r.pr)}</td><td class="r num diff-bad">${money(r.miss*r.pr)}</td></tr>`).join("")}
+    </tbody><tfoot><tr><td>合計</td><td></td><td></td><td class="r num diff-bad">${mc} 件</td><td></td><td class="r num diff-bad">${money(mm)}</td></tr></tfoot></table></div>`}
   h+=`<div class="grid2">${top("b","弟兄","bro")}${top("s","姊妹","sis")}</div>`;
   h+=`<h3>本週暢銷排行</h3>`;
   if(sold.length){
@@ -730,10 +741,20 @@ function weeklyRoster(){
     <textarea id="bulkStu" placeholder="1, 王小明, 115001, 弟兄&#10;1, 陳美華, 115002, 姊妹"></textarea>
     <div style="margin-top:8px"><button class="btn" data-act="bulkStu">加入名單</button></div></details>`;
   if(S.students.length){
-    h+=`<h3>目前名單：${GRADE_NAME[S.grade]}（${gradeStudents().length} 人）</h3><div class="tablebox"><table><thead><tr><th>生活組</th><th>姓名</th><th>學號</th><th>弟兄/姊妹</th><th>年級</th><th></th></tr></thead><tbody>`;
+    S.picked=S.picked||new Set();const GS=gradeStudents();const np=GS.filter(s=>S.picked.has(s.id)).length;
+    h+=`<h3>目前名單：${GRADE_NAME[S.grade]}（${GS.length} 人）</h3>`;
+    h+=np?`<div class="panel form-inline" style="position:sticky;top:calc(env(safe-area-inset-top,0px) + 96px);z-index:3">
+      <b>已選 ${np} 位</b>
+      ${S.confirmBulkDel?`<span class="diff-bad">確定要刪除這 ${np} 位嗎？</span><button class="btn sm danger" data-act="pickDelYes">確定刪除</button><button class="btn sm" data-act="pickDelNo">取消</button>`
+        :`<button class="btn sm ghost danger" data-act="pickDel">刪除所選</button>
+      ${S.isAdmin&&window.FB?`<button class="btn sm" data-act="pickHelper" data-g="1">設為一年級服事者</button><button class="btn sm" data-act="pickHelper" data-g="2">設為二年級服事者</button><button class="btn sm ghost" data-act="pickUnhelper">取消服事者</button>`:""}
+      <button class="btn sm ghost" data-act="pickClear">取消勾選</button>`}</div>`
+      :`<p class="muted" style="margin:0;font-size:13px">勾選左邊的方框，可以一次刪除多人${window.FB?"，或直接設為點心服事者":""}。</p>`;
+    h+=`<div class="tablebox"><table><thead><tr><th><input type="checkbox" data-pickall="1" aria-label="全選" ${np&&np===GS.length?"checked":""}></th><th>生活組</th><th>姓名</th><th>學號</th><th>弟兄/姊妹</th><th>年級</th><th></th></tr></thead><tbody>`;
     for(let gi=1;gi<=6;gi++) for(const st of groupStudents(gi)){
-      h+=`<tr><td><select id="sg-${esc(st.id)}" data-sf="group" data-sid="${esc(st.id)}">${S.config.groups.map((g,i)=>`<option value="${i+1}" ${Number(st.group)===i+1?"selected":""}>${esc(g)}</option>`).join("")}</select></td>
-      <td><input id="sn-${esc(st.id)}" data-sf="name" data-sid="${esc(st.id)}" value="${esc(st.name)}" style="width:8em"></td>
+      const hk=S.stuKeys&&S.stuKeys[st.id],ha=hk&&S.accessKeys?S.accessKeys[hk]:null;
+      h+=`<tr><td><input type="checkbox" data-pick="${esc(st.id)}" ${S.picked.has(st.id)?"checked":""} aria-label="選取 ${esc(st.name)}"></td><td><select id="sg-${esc(st.id)}" data-sf="group" data-sid="${esc(st.id)}">${S.config.groups.map((g,i)=>`<option value="${i+1}" ${Number(st.group)===i+1?"selected":""}>${esc(g)}</option>`).join("")}</select></td>
+      <td><input id="sn-${esc(st.id)}" data-sf="name" data-sid="${esc(st.id)}" value="${esc(st.name)}" style="width:8em">${ha?` <span class="tag ${accValid(ha)?"ok":"off"}">${esc(GRADE_NAME[ha.grade]||"")}服事者${accValid(ha)?"":"（已失效）"}</span>`:""}</td>
       <td><input id="si-${esc(st.id)}" data-sf="sid" data-sid="${esc(st.id)}" value="${esc(st.sid||"")}" style="width:8em" class="num"></td>
       <td><select id="sx-${esc(st.id)}" data-sf="gender" data-sid="${esc(st.id)}"><option ${st.gender!=="姊妹"?"selected":""}>弟兄</option><option ${st.gender==="姊妹"?"selected":""}>姊妹</option></select></td>
       <td><select id="sgr-${esc(st.id)}" data-sf="grade" data-sid="${esc(st.id)}"><option value="1" ${gradeOf(st)==="1"?"selected":""}>一年級</option><option value="2" ${gradeOf(st)==="2"?"selected":""}>二年級</option></select></td>
@@ -805,6 +826,10 @@ function viewAccess(){
     <td style="text-align:right">${expired?`<button class="btn sm pri" data-act="renewAcc" data-id="${esc(id)}">續用</button> `:""}${S.confirmRm===id?`<button class="btn sm danger" data-act="rmAccYes" data-id="${esc(id)}">確定移除</button> <button class="btn sm" data-act="rmAccNo">取消</button>`:`<button class="btn sm ghost danger" data-act="rmAcc" data-id="${esc(id)}">移除</button>`}</td></tr>`;
   const byGrade=L=>GR.map(([g,gl])=>{const X=L.filter(id=>S.access[id].grade===g);return `<tr class="grp"><td colspan="3">${gl}（${X.length} 人）</td></tr>`+(X.map(id=>helperRow(id,false)).join("")||`<tr><td colspan="3" class="muted">還沒有</td></tr>`)}).join("");
   h+=`<div class="panel" style="display:flex;flex-direction:column;gap:8px"><h3>② ${cur?esc(cur.name)+" ":""}服事者（${active.length}）</h3><div class="tablebox"><table><tbody>${byGrade(active)}</tbody></table></div></div>`;
+  const RK=Object.entries(S.accessKeys||{}).filter(([,v])=>v).sort((x,y)=>String(x[1].grade).localeCompare(String(y[1].grade))||String(x[1].sid||"").localeCompare(String(y[1].sid||"")));
+  if(window.FB) h+=`<div class="panel" style="display:flex;flex-direction:column;gap:8px"><h3>從名單指定的服事者（${RK.length}）</h3>
+    <p class="muted" style="margin:0;font-size:13px">到「每週登記表 → 名單管理」勾選學員，按「設為一年級／二年級服事者」就會出現在這裡，對方不用申請；用學號＋名字登入就有服事者權限。</p>
+    ${RK.length?`<div class="tablebox"><table><tbody>${RK.map(([k,v])=>`<tr><td><b>${esc(v.name||"")}</b> <span class="muted num">${esc(v.sid||"")}</span></td><td><span class="tag ${v.grade==="2"?"sis":"bro"}">${esc(GRADE_NAME[v.grade]||"")}</span> ${accValid(v)?"":`<span class="tag off">已失效</span>`}</td><td style="text-align:right">${accValid(v)?"":`<button class="btn sm pri" data-act="rkRenew" data-k="${esc(k)}">續用</button> `}<button class="btn sm ghost danger" data-act="rkRemove" data-k="${esc(k)}">移除</button></td></tr>`).join("")}</tbody></table></div>`:`<p class="muted" style="margin:0;font-size:13px">還沒有。</p>`}</div>`;
   if(old.length) h+=`<div class="panel" style="display:flex;flex-direction:column;gap:8px"><h3>③ 上學期的服事者（已失效，${old.length} 人）</h3>
     <p class="muted" style="margin:0;font-size:13px">他們現在打開頁面只會看到學員查詢。繼續服事的按「續用」；不再服事的可以不用管，或按「全部清除」整理名單。</p>
     <div class="tablebox"><table><tbody>${old.map(id=>helperRow(id,true)).join("")}</tbody></table></div>
@@ -817,7 +842,8 @@ function viewAccess(){
     <p class="muted" style="margin:0;font-size:13px">負責人可以看財務報表、管理權限和學期。要換人：先「新增負責人」，請對方用那個信箱按「用 Google 帳號登入」，確認可以用之後，再把舊的移除。</p>
     <div class="tablebox"><table><tbody>${OL.map(em=>`<tr><td><b>${esc(em)}</b>${em===myEm?' <span class="tag ok">你</span>':""}</td><td style="text-align:right">${OL.length<2?'<span class="muted" style="font-size:12px">至少要有一位</span>':S.confirmOwner===em?`<button class="btn sm danger" data-act="rmOwnerYes" data-email="${esc(em)}">確定移除</button> <button class="btn sm" data-act="rmOwnerNo">取消</button>`:`<button class="btn sm ghost danger" data-act="rmOwner" data-email="${esc(em)}">移除</button>`}</td></tr>`).join("")}</tbody></table></div>
     ${S.confirmOwner&&S.confirmOwner===myEm?'<div class="notice bad">移除自己之後，你就看不到財務報表和權限設定了。</div>':""}
-    <form class="form-inline" id="ownerForm"><input id="owner-email" type="email" placeholder="新負責人的 Google 信箱" autocomplete="off"><button class="btn pri" type="submit">新增負責人</button></form></div>`;
+    <form class="form-inline" id="ownerForm"><input id="owner-email" type="email" placeholder="新負責人的信箱" autocomplete="off"><input id="owner-pw" type="text" placeholder="幫他設定登入密碼（至少 6 個字）" autocomplete="off"><button class="btn pri" type="submit">新增負責人</button></form>
+    <p class="muted" style="margin:0;font-size:13px">設好密碼後告訴對方：在登入畫面下方「負責人／用 Email 或 Google 登入」輸入信箱和密碼就能進來，不用 Google、不用收驗證信。</p></div>`;
   h+=`<div class="panel" style="display:flex;flex-direction:column;gap:8px"><h3>iPhone 主畫面 App 登入密碼</h3>
     <p class="muted" style="margin:0;font-size:13px">iPhone 從主畫面打開時不能用 Google 登入。在這裡幫你目前的帳號（${esc(myEm)}）設定一組密碼，之後在 iPhone 用「Email ＋ 這組密碼」登入，一樣是負責人。</p>
     <form class="form-inline" id="pwForm"><input id="pw-new" type="password" placeholder="新密碼（至少 6 個字）" autocomplete="new-password"><button class="btn pri" type="submit">設定密碼</button></form></div>`;
@@ -835,8 +861,13 @@ document.addEventListener("submit",async e=>{if(e.target.id!=="gateForm")return;
 document.addEventListener("change",e=>{if(e.target.id==="moveFile"&&e.target.files&&e.target.files[0]){const f=e.target.files[0];e.target.value="";importMove(f)}});
 function myEmail(){return String((window.FB&&window.FB.user&&window.FB.user.email)||"").toLowerCase()}
 function ownerEmails(){return (S.ownerList&&S.ownerList.length)?S.ownerList:(myEmail()?[myEmail()]:[])}
-async function saveOwners(list){try{await S.db.doc("owners/list").set({emails:list,at:new Date().toISOString()});toast("負責人已更新");return true}catch(err){handleWriteErr(err);return false}}
-document.addEventListener("submit",async e=>{if(e.target.id!=="ownerForm")return;e.preventDefault();const inp=$("#owner-email");const v=(inp.value||"").trim().toLowerCase();if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)){toast("請輸入正確的信箱");return}const L=ownerEmails();if(L.includes(v)){toast("已經是負責人了");return}inp.value="";inp.blur();await saveOwners([...L,v])});
+async function saveOwners(list,newUid){try{const uids=[...new Set([...(S.ownerUids||[]),...(newUid?[newUid]:[])])];await S.db.doc("owners/list").set({emails:list,uids,at:new Date().toISOString()});toast("負責人已更新");return true}catch(err){handleWriteErr(err);return false}}
+document.addEventListener("submit",async e=>{if(e.target.id!=="ownerForm")return;e.preventDefault();const inp=$("#owner-email");const v=(inp.value||"").trim().toLowerCase();if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)){toast("請輸入正確的信箱");return}const L=ownerEmails();if(L.includes(v)){toast("已經是負責人了");return}
+  const pw=($("#owner-pw").value||"");let uid=null;
+  if(pw){if(pw.length<6){toast("密碼至少 6 個字");return}
+    try{const app2=(firebase.apps||[]).find(a=>a.name==="adder")||firebase.initializeApp(window.FIREBASE_CONFIG,"adder");const c=await app2.auth().createUserWithEmailAndPassword(v,pw);uid=c.user.uid;await app2.auth().signOut()}
+    catch(e){if(e&&e.code==="auth/email-already-in-use")toast("這個信箱已經有帳號，密碼沒有改：請對方用原本的密碼或 Google 登入（忘記密碼可按「忘記密碼」）");else{toast("建立帳號失敗："+((e&&e.code)||""));return}}}
+  inp.value="";$("#owner-pw").value="";inp.blur();if(await saveOwners([...L,v],uid))toast(uid?"已新增負責人 "+v+"，請把密碼告訴對方":"已新增負責人 "+v)});
 document.addEventListener("click",async e=>{const a=e.target.closest&&e.target.closest("[data-act]");if(!a)return;const act=a.dataset.act;
   if(act==="rmOwner"){S.confirmOwner=a.dataset.email;render()}
   else if(act==="rmOwnerNo"){S.confirmOwner=null;render()}
@@ -848,7 +879,7 @@ function scheduleRosterKeys(){clearTimeout(rkTimer);rkTimer=setTimeout(syncRoste
 async function rosterKey(sid,name){const t=String(sid||"").trim().toLowerCase()+"|"+String(name||"").replace(/\s+/g,"");const b=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(t));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join("")}
 async function syncRosterKeys(){
   if(!window.FB||!S.db||!(S.isAdmin||S.lockGrade))return;
-  try{const fs=window.FB.fs;const want=new Set();for(const st of S.students){if(st.sid&&st.name)want.add(await rosterKey(st.sid,st.name))}
+  try{const fs=window.FB.fs;const want=new Set();const sk={};for(const st of S.students){if(st.sid&&st.name){const k=await rosterKey(st.sid,st.name);want.add(k);sk[st.id]=k}}S.stuKeys=sk;render();
     const have=new Set((await fs.collection("rosterKeys").get()).docs.map(d=>d.id));
     const ops=[...[...want].filter(k=>!have.has(k)).map(k=>["s",k]),...[...have].filter(k=>!want.has(k)).map(k=>["d",k])];
     for(let i=0;i<ops.length;i+=400){const b=fs.batch();ops.slice(i,i+400).forEach(([op,k])=>op==="s"?b.set(fs.doc("rosterKeys/"+k),{}):b.delete(fs.doc("rosterKeys/"+k)));await b.commit()}
@@ -869,7 +900,21 @@ async function importMove(f){
   try{for(let i=0;i<ops.length;i+=400){const b=fs.batch();for(const [p,v] of ops.slice(i,i+400))b.set(fs.doc(p),v);await b.commit()}
     toast(`搬家完成：${P.length} 個品項、${St.length} 位學員、${W.length} 週`)}catch(e){handleWriteErr(e)}
 }
-async function saveAccess(map){try{await S.db.doc("access/helpers").set({map});toast("權限已更新")}catch(e){handleWriteErr(e)}}
+document.addEventListener("change",e=>{const t=e.target;if(!t.dataset)return;S.picked=S.picked||new Set();
+  if(t.dataset.pick!=null){t.checked?S.picked.add(t.dataset.pick):S.picked.delete(t.dataset.pick);S.confirmBulkDel=false;render();return}
+  if(t.dataset.pickall!=null){const ids=gradeStudents().map(s=>s.id);ids.forEach(i=>t.checked?S.picked.add(i):S.picked.delete(i));S.confirmBulkDel=false;render()}});
+document.addEventListener("click",async e=>{const a=e.target.closest&&e.target.closest("[data-act]");if(!a)return;const act=a.dataset.act;S.picked=S.picked||new Set();
+  if(act==="pickDel"){S.confirmBulkDel=true;render()}
+  else if(act==="pickDelNo"){S.confirmBulkDel=false;render()}
+  else if(act==="pickClear"){S.picked.clear();S.confirmBulkDel=false;render()}
+  else if(act==="pickDelYes"){S.confirmBulkDel=false;const ids=[...S.picked];let n=0;for(const id of ids){try{await S.db.doc("students/"+id).delete();S.picked.delete(id);n++}catch(err){handleWriteErr(err);break}}toast("已刪除 "+n+" 位");render()}
+  else if(act==="pickHelper"||act==="pickUnhelper")await setRosterHelpers([...S.picked],act==="pickHelper"?a.dataset.g:null);
+  else if(act==="rkRemove"||act==="rkRenew"){if(!S.isAdmin)return;const keys=Object.assign({},S.accessKeys||{});const k=a.dataset.k;if(act==="rkRemove")delete keys[k];else if(keys[k])keys[k]=Object.assign({},keys[k],grantEntry(keys[k].grade));
+    try{await S.db.doc("access/helpers").set({map:S.access||{},keys});toast(act==="rkRemove"?"已移除":"已續用")}catch(err){handleWriteErr(err)}}});
+async function setRosterHelpers(ids,g){if(!S.isAdmin||typeof rosterKey!=="function")return;const keys=Object.assign({},S.accessKeys||{});let n=0;
+  for(const id of ids){const st=S.students.find(s=>s.id===id);if(!st||!st.sid||!st.name)continue;const k=await rosterKey(st.sid,st.name);if(g)keys[k]=Object.assign(grantEntry(g),{sid:st.sid,name:st.name});else delete keys[k];n++}
+  try{await S.db.doc("access/helpers").set({map:S.access||{},keys});S.picked.clear();toast(g?`已把 ${n} 位設為${GRADE_NAME[g]}服事者`:`已取消 ${n} 位的服事者`);render()}catch(err){handleWriteErr(err)}}
+async function saveAccess(map){try{await S.db.doc("access/helpers").set({map,keys:S.accessKeys||{}});toast("權限已更新")}catch(e){handleWriteErr(e)}}
 async function runSearch(q){
   const box=document.getElementById("accHits");if(!box||!S.user)return;
   let hits=[];try{hits=await S.user.search(q)}catch(e){}
@@ -892,7 +937,8 @@ function finSummary(wk,g){
   for(const st of S.students){if(gradeOf(st)!==g)continue;let sum=0;const t=T[st.id]||{};for(const p of S.products){const q=Number(t[p.id]||0);if(q)sum+=q*priceIn(wk,p)}if(sum>0)people++;due+=sum;if(paid[st.id])got+=sum}
   const spend=purchList(wk,g).reduce((a,x)=>a+Number(x.amount||0),0);
   const f=finOf(wk,g);const manual=f.income!=null;const income=manual?Number(f.income):got;
-  return {spend,due,got,income,manual,net:income-spend,people};
+  const offering=Number(f.offering||0);
+  return {spend,due,got,income,offering,total:income+offering,manual,net:income+offering-spend,people};
 }
 function viewFinance(){
   let h=`<div class="sechead"><h2>${S.grade==="all"?"財務報表（一年級＋二年級）":GRADE_NAME[S.grade]+"財務報表"}</h2><p>${S.grade==="all"?"一年級、二年級各自的帳和合計。":"只顯示"+GRADE_NAME[S.grade]+"的帳；要看兩個年級合計，請在上方選「全部」。"}「進貨支出」填本週買貨花的錢；「本週實際收入」填實際收到的現金，沒填就先用登記表裡已打勾收款的金額。學員的年級在「每週登記表 → 名單管理」設定。</p></div>`;
@@ -926,31 +972,32 @@ function viewFinance(){
             <tr><td>已打勾收款</td><td class="r num">${money(fs.got)}</td></tr>
             <tr><td>本週實際收入</td><td class="r"><input class="cell" style="width:7em" type="number" inputmode="numeric" id="fin-inc-${g}" data-fininc="${g}" value="${finOf(S.week,g).income??""}" placeholder="${fs.got}"></td></tr>
             <tr><td>未收</td><td class="r num ${fs.due-fs.income>0?"diff-bad":""}">${money(Math.max(0,fs.due-fs.income))}</td></tr>
+            <tr><td>奉獻款</td><td class="r"><input class="cell" style="width:7em" type="number" inputmode="numeric" id="fin-off-${g}" data-finoff="${g}" value="${finOf(S.week,g).offering??""}" placeholder="0"></td></tr>
           </tbody></table>
-          <div class="netbox ${fs.net<0?"neg":""}"><span>本週結餘（收入 − 支出）</span><b class="num">${fs.net<0?"-":""}${money(Math.abs(fs.net))}</b></div>
+          <div class="netbox ${fs.net<0?"neg":""}"><span>本週結餘（收入＋奉獻 − 支出）</span><b class="num">${fs.net<0?"-":""}${money(Math.abs(fs.net))}</b></div>
         </div>
       </div></div>`;
   }
-  const a=sums["1"],b=sums["2"],row=(lbl,x,strong)=>`<tr${strong?' class="totrow"':""}><td>${lbl}</td><td class="r num">${money(x.spend)}</td><td class="r num">${money(x.due)}</td><td class="r num">${money(x.income)}</td><td class="r num ${x.net<0?"diff-bad":"diff-ok"}">${x.net<0?"-":""}${money(Math.abs(x.net))}</td></tr>`;
-  const tot={spend:a.spend+b.spend,due:a.due+b.due,income:a.income+b.income,net:a.net+b.net};
-  if(S.grade==="all") h+=`<h3>本週總計（一年級＋二年級）</h3><div class="tablebox"><table><thead><tr><th></th><th class="r">進貨支出</th><th class="r">應收</th><th class="r">實際收入</th><th class="r">結餘</th></tr></thead><tbody>${row("一年級",a)}${row("二年級",b)}${row("合計",tot,true)}</tbody></table></div>`;
+  const a=sums["1"],b=sums["2"],row=(lbl,x,strong)=>`<tr${strong?' class="totrow"':""}><td>${lbl}</td><td class="r num">${money(x.spend)}</td><td class="r num">${money(x.due)}</td><td class="r num">${money(x.income)}</td><td class="r num">${money(x.offering)}</td><td class="r num ${x.net<0?"diff-bad":"diff-ok"}">${x.net<0?"-":""}${money(Math.abs(x.net))}</td></tr>`;
+  const tot={spend:a.spend+b.spend,due:a.due+b.due,income:a.income+b.income,offering:a.offering+b.offering,net:a.net+b.net};
+  if(S.grade==="all") h+=`<h3>本週總計（一年級＋二年級）</h3><div class="tablebox"><table><thead><tr><th></th><th class="r">進貨支出</th><th class="r">應收</th><th class="r">實際收入</th><th class="r">奉獻款</th><th class="r">結餘</th></tr></thead><tbody>${row("一年級",a)}${row("二年級",b)}${row("合計",tot,true)}</tbody></table></div>`;
   // history
   const curSem=semOf(S.weekKey);const selId=S.finSem??(curSem?curSem.id:"all");const sem=S.semesters.find(x=>x.id===selId)||null;
   const weeks=(S.allWeeks||[]).filter(w=>w.key&&inSem(sem,w.key)).slice().sort((x,y)=>y.key.localeCompare(x.key));
-  const hist=weeks.map(w=>({key:w.key,a:finSummary(w,"1"),b:finSummary(w,"2")})).filter(r=>r.a.spend||r.a.income||r.b.spend||r.b.income||r.a.due||r.b.due);
-  const cum={as:0,ai:0,bs:0,bi:0};hist.forEach(r=>{cum.as+=r.a.spend;cum.ai+=r.a.income;cum.bs+=r.b.spend;cum.bi+=r.b.income});
+  const hist=weeks.map(w=>({key:w.key,a:finSummary(w,"1"),b:finSummary(w,"2")})).filter(r=>r.a.spend||r.a.total||r.b.spend||r.b.total||r.a.due||r.b.due);
+  const cum={as:0,ai:0,bs:0,bi:0};hist.forEach(r=>{cum.as+=r.a.spend;cum.ai+=r.a.total;cum.bs+=r.b.spend;cum.bi+=r.b.total});
   const sgn=n=>`<span class="${n<0?"diff-bad":""}">${n<0?"-":""}${money(Math.abs(n))}</span>`;
   h+=`<div class="sechead"><h3>${S.grade==="all"?"":GRADE_NAME[S.grade]}歷週累計</h3><select id="finSem">${S.semesters.map(x=>`<option value="${esc(x.id)}" ${x.id===selId?"selected":""}>${esc(x.name)}（${esc(x.start)}～${esc(x.end)}）</option>`).join("")}<option value="all" ${selId==="all"||!sem?"selected":""}>所有週次</option></select><button class="btn sm" data-act="exportFin">下載財務報表（CSV）</button></div>`;
   if(S.grade!=="all"){
-    const k=S.grade==="1"?"a":"b";const H=hist.filter(r=>r[k].spend||r[k].income||r[k].due);let cs=0,ci=0;H.forEach(r=>{cs+=r[k].spend;ci+=r[k].income});
-    h+=H.length?`<div class="tablebox"><table><thead><tr><th>週次</th><th class="r">進貨支出</th><th class="r">應收</th><th class="r">實際收入</th><th class="r">結餘</th></tr></thead><tbody>
-      ${H.map(r=>`<tr ${r.key===S.weekKey?'style="font-weight:700"':""}><td>${esc(weekLabel(r.key))}</td><td class="r num">${money(r[k].spend)}</td><td class="r num">${money(r[k].due)}</td><td class="r num">${money(r[k].income)}</td><td class="r num">${sgn(r[k].net)}</td></tr>`).join("")}
-      </tbody><tfoot><tr><td>累計</td><td class="r num">${money(cs)}</td><td></td><td class="r num">${money(ci)}</td><td class="r num">${sgn(ci-cs)}</td></tr></tfoot></table></div>`:`<div class="empty">還沒有任何一週的進貨或收入紀錄。</div>`;
+    const k=S.grade==="1"?"a":"b";const H=hist.filter(r=>r[k].spend||r[k].total||r[k].due);let cs=0,ci=0,co=0;H.forEach(r=>{cs+=r[k].spend;ci+=r[k].income;co+=r[k].offering});
+    h+=H.length?`<div class="tablebox"><table><thead><tr><th>週次</th><th class="r">進貨支出</th><th class="r">應收</th><th class="r">實際收入</th><th class="r">奉獻款</th><th class="r">結餘</th></tr></thead><tbody>
+      ${H.map(r=>`<tr ${r.key===S.weekKey?'style="font-weight:700"':""}><td>${esc(weekLabel(r.key))}</td><td class="r num">${money(r[k].spend)}</td><td class="r num">${money(r[k].due)}</td><td class="r num">${money(r[k].income)}</td><td class="r num">${money(r[k].offering)}</td><td class="r num">${sgn(r[k].net)}</td></tr>`).join("")}
+      </tbody><tfoot><tr><td>累計</td><td class="r num">${money(cs)}</td><td></td><td class="r num">${money(ci)}</td><td class="r num">${money(co)}</td><td class="r num">${sgn(ci+co-cs)}</td></tr></tfoot></table></div>`:`<div class="empty">還沒有任何一週的進貨或收入紀錄。</div>`;
     return h;
   }
   h+=hist.length?`<div class="tablebox"><table><thead><tr><th rowspan="2">週次</th><th colspan="3" class="c lb loc">一年級</th><th colspan="3" class="c lb loc">二年級</th><th colspan="3" class="c lb tot">合計</th></tr>
-    <tr><th class="r lb">支出</th><th class="r">收入</th><th class="r">結餘</th><th class="r lb">支出</th><th class="r">收入</th><th class="r">結餘</th><th class="r lb">支出</th><th class="r">收入</th><th class="r">結餘</th></tr></thead><tbody>
-    ${hist.map(r=>`<tr ${r.key===S.weekKey?'style="font-weight:700"':""}><td>${esc(weekLabel(r.key))}</td><td class="r num lb">${money(r.a.spend)}</td><td class="r num">${money(r.a.income)}</td><td class="r num">${sgn(r.a.net)}</td><td class="r num lb">${money(r.b.spend)}</td><td class="r num">${money(r.b.income)}</td><td class="r num">${sgn(r.b.net)}</td><td class="r num lb">${money(r.a.spend+r.b.spend)}</td><td class="r num">${money(r.a.income+r.b.income)}</td><td class="r num">${sgn(r.a.net+r.b.net)}</td></tr>`).join("")}
+    <tr><th class="r lb">支出</th><th class="r">收入＋奉獻</th><th class="r">結餘</th><th class="r lb">支出</th><th class="r">收入＋奉獻</th><th class="r">結餘</th><th class="r lb">支出</th><th class="r">收入＋奉獻</th><th class="r">結餘</th></tr></thead><tbody>
+    ${hist.map(r=>`<tr ${r.key===S.weekKey?'style="font-weight:700"':""}><td>${esc(weekLabel(r.key))}</td><td class="r num lb">${money(r.a.spend)}</td><td class="r num">${money(r.a.total)}</td><td class="r num">${sgn(r.a.net)}</td><td class="r num lb">${money(r.b.spend)}</td><td class="r num">${money(r.b.total)}</td><td class="r num">${sgn(r.b.net)}</td><td class="r num lb">${money(r.a.spend+r.b.spend)}</td><td class="r num">${money(r.a.total+r.b.total)}</td><td class="r num">${sgn(r.a.net+r.b.net)}</td></tr>`).join("")}
     </tbody><tfoot><tr><td>累計</td><td class="r num lb">${money(cum.as)}</td><td class="r num">${money(cum.ai)}</td><td class="r num">${sgn(cum.ai-cum.as)}</td><td class="r num lb">${money(cum.bs)}</td><td class="r num">${money(cum.bi)}</td><td class="r num">${sgn(cum.bi-cum.bs)}</td><td class="r num lb">${money(cum.as+cum.bs)}</td><td class="r num">${money(cum.ai+cum.bi)}</td><td class="r num">${sgn(cum.ai+cum.bi-cum.as-cum.bs)}</td></tr></tfoot></table></div>`
     :`<div class="empty">還沒有任何一週的進貨或收入紀錄。</div>`;
   return h;
@@ -962,7 +1009,7 @@ async function exportFin(){
   const rows=[["週次","年級","類別","品項","數量","金額"].map(q).join(",")];
   for(const w of weeks)for(const [g,gl] of GR){if(S.grade!=="all"&&g!==S.grade)continue;const fs=finSummary(w,g);
     for(const x of purchList(w,g))rows.push([w.key,gl,"進貨支出",x.item,x.qty??"",x.amount].map(q).join(","));
-    if(fs.income||fs.spend){rows.push([w.key,gl,"實際收入","","",fs.income].map(q).join(","));rows.push([w.key,gl,"結餘","","",fs.net].map(q).join(","))}}
+    if(fs.total||fs.spend){rows.push([w.key,gl,"實際收入","","",fs.income].map(q).join(","));rows.push([w.key,gl,"奉獻款","","",fs.offering].map(q).join(","));rows.push([w.key,gl,"結餘","","",fs.net].map(q).join(","))}}
   try{await S.dl.save({filename:`${S.grade==="all"?"":GRADE_NAME[S.grade]}財務報表_${ymd(new Date())}.csv`,data:"﻿"+rows.join("\n")});toast("已下載")}catch(e){if(e&&e.code!=="declined")toast("下載失敗")}
 }
 
@@ -1041,6 +1088,7 @@ document.addEventListener("change",async e=>{
   if(t.id==="printGroup"){S.printGroup=t.value;t.blur();render();return}
   if(t.dataset.paid){await weekUpdate({paid:{[t.dataset.paid]:t.checked}});toast(t.checked?"已記錄收款":"已取消收款");return}
   if(t.dataset.stock){const pid=t.dataset.pid,lk=t.dataset.lk||"7F";const v=numOrNull(t.value);t.blur();await weekUpdate({stock:{[pid]:{[lk]:{[t.dataset.stock]:v}}}});return}
+  if(t.dataset.finoff){const v=numOrNull(t.value);t.blur();await weekUpdate({finance:{[t.dataset.finoff]:{offering:v}}});toast("已更新奉獻款");return}
   if(t.dataset.fininc){const v=numOrNull(t.value);t.blur();await weekUpdate({finance:{[t.dataset.fininc]:{income:v}}});toast("已更新收入");return}
   if(t.dataset.accg){const m=Object.assign({},S.access,{[t.dataset.accg]:Object.assign({},S.access[t.dataset.accg],{grade:t.value})});t.blur();await saveAccess(m);return}
   if(t.dataset.semf){S.semDraft[Number(t.dataset.i)][t.dataset.semf]=t.value;return}
@@ -1048,6 +1096,7 @@ document.addEventListener("change",async e=>{
   if(t.id==="gridGroup"){S.gridGroup=t.value;t.blur();render();return}
   if(t.dataset.grid){const v=Math.max(0,Math.floor(Number(t.value)||0));await weekUpdate({tallies:{[t.dataset.sid]:{[t.dataset.pid]:v}}});return}
   if(t.id==="replaceRoster"){S.replaceRoster=t.checked;return}
+  if(t.id==="prodFile"){const f=t.files&&t.files[0];t.value="";if(f)importProdFile(f);return}
   if(t.id==="xlsFile"){const f=t.files&&t.files[0];t.value="";if(f)importRosterFile(f);return}
   if(t.dataset.exp){const v=t.value||null;t.blur();await productSet(t.dataset.exp,{expiry:v});return}
   if(t.dataset.pf){const pid=t.dataset.pid,f=t.dataset.pf;let v=t.type==="checkbox"?t.checked:t.value;
@@ -1086,13 +1135,23 @@ async function addProduct(d){
     if(S.weekExists) await weekUpdate({prices:{[ref.id]:Number(d.price)}});}catch(e){handleWriteErr(e)}
 }
 function splitLine(l){return l.split(/[,，\t]/).map(s=>s.trim()).filter((s,i,a)=>s!==""||i<a.length-1)}
+function normDate2(s){const d=normDate(s);if(d)return d;const m=String(s||"").match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/);if(!m)return null;const y=m[3].length===2?"20"+m[3]:m[3];return `${y}-${pad(m[1])}-${pad(m[2])}`}
+function prodRowsFromLines(lines){const out=[];for(const l of lines){const c=splitLine(l);if(!c.length)continue;const name=String(c[0]||"").trim();const price=numOrNull(String(c[1]??"").replace(/[^\d.]/g,""));if(!name||price==null||/^(品名|品項|名稱)$/.test(name))continue;out.push({name,price,expiry:normDate2(c[2])})}return out}
+async function upsertProducts(rows){if(!S.db){toast("未連上資料庫");return}let add=0,upd=0;
+  for(const r of rows){const ex=S.products.find(p=>String(p.name).trim()===r.name);
+    try{if(ex){const d={price:r.price};if(r.expiry)d.expiry=r.expiry;if(ex.active===false)d.active=true;await S.db.doc("products/"+ex.id).update(d);if(S.weekExists&&!ex.onSpecial&&Number(ex.price)!==r.price)await weekUpdate({prices:{[ex.id]:r.price}});upd++}
+      else{await addProduct({name:r.name,price:r.price,expiry:r.expiry||null});add++}}catch(e){handleWriteErr(e);break}}
+  toast(`品項：新增 ${add} 項、更新 ${upd} 項`)}
+async function bulkProducts(){const ta=$("#bulkProd");const rows=prodRowsFromLines(ta.value.split(/\n/).map(l=>l.trim()).filter(Boolean));if(!rows.length){toast("沒有讀到品項，請確認每行是：品名, 價格, 有效日期");return}ta.value="";await upsertProducts(rows)}
+async function importProdFile(f){if(!window.XLSX){toast("Excel 元件沒有載入，請重新整理頁面，或改用貼上");return}
+  let rows=[];try{const wb=XLSX.read(await f.arrayBuffer(),{type:"array",cellDates:true});
+    for(const sn of wb.SheetNames){const A=XLSX.utils.sheet_to_json(wb.Sheets[sn],{header:1,raw:false,dateNF:"yyyy-mm-dd",defval:""});
+      const hi=A.findIndex(r=>r.some(c=>/品名|品項|名稱/.test(String(c))));const ci={name:0,price:1,exp:2};
+      if(hi>=0){const H=A[hi].map(c=>String(c));ci.name=H.findIndex(c=>/品名|品項|名稱/.test(c));const pi=H.findIndex(c=>/價|金額/.test(c));if(pi>=0)ci.price=pi;ci.exp=H.findIndex(c=>/有效|到期|期限|日期/.test(c))}
+      for(let i=hi+1;i<A.length;i++){const r=A[i];const name=String(r[ci.name]??"").trim();const price=numOrNull(String(r[ci.price]??"").replace(/[^\d.]/g,""));if(!name||price==null)continue;rows.push({name,price,expiry:ci.exp>=0?normDate2(String(r[ci.exp]??"")):null})}}
+  }catch(e){toast("這個檔案讀不出來，請確認是 Excel 或 CSV");return}
+  if(!rows.length){toast("檔案裡沒有找到「品名、價格」");return}await upsertProducts(rows)}
 function normDate(s){if(!s)return null;const m=String(s).match(/(\d{4})[\/\-.](\d{1,2})[\/\-.](\d{1,2})/);return m?`${m[1]}-${pad(m[2])}-${pad(m[3])}`:null}
-async function bulkProducts(){
-  const lines=$("#bulkProd").value.split(/\n/).map(l=>l.trim()).filter(Boolean);let n=0,bad=0;
-  for(const l of lines){let [name,a2,b2,c2]=splitLine(l);let loc="",price=a2,exp=b2;if(numOrNull(a2)==null){loc=a2;price=b2;exp=c2}const pr=numOrNull(price);if(!name||pr==null){bad++;continue}
-    const lk=/地下|B1/i.test(loc||"")?"B1":/六|6F/i.test(loc||"")?"6F":"7F";await addProduct({name,loc:lk,price:pr,expiry:normDate(exp)});n++}
-  $("#bulkProd").value="";toast(`已加入 ${n} 項`+(bad?`，${bad} 行格式不對略過`:""));
-}
 async function bulkStudents(){
   const lines=$("#bulkStu").value.split(/\n/).map(l=>l.trim()).filter(Boolean);let n=0,bad=0;
   for(const l of lines){let [g,name,sid,gender,gr]=splitLine(l);const gi=Number(String(g).replace(/[^\d]/g,""));
@@ -1185,6 +1244,7 @@ document.addEventListener("drop",e=>{const z=e.target.closest&&e.target.closest(
 
 /* ---------- boot ---------- */
 async function boot(){
+  window.__reapplyAccess=()=>{applyAccess();render()};
   const timer=setTimeout(()=>{if(!S.ready){S.ready=true;render()}},10000);
   let db=null;try{db=await (window.claude&&window.claude.use?window.claude.use("db"):null)}catch(e){}
   try{S.dl=await (window.claude&&window.claude.use?window.claude.use("downloads"):null)}catch(e){}
@@ -1200,9 +1260,9 @@ async function boot(){
   db.collection("weeks").onSnapshot(s=>{S.allWeeks=s.docs.map(d=>Object.assign({key:d.id},d.data()));render()},e=>console.error(e));
   db.doc("settings/semesters").onSnapshot(s=>{S.semesters=((s.exists&&s.data().list)||[]).filter(x=>x&&x.start&&x.end).sort((a,b)=>a.start.localeCompare(b.start));S.semLoaded=true;updateWeekLabel();applyAccess();render()},()=>{S.semLoaded=true;render()});
   try{S.lookupQ=localStorage.getItem("lookupQ")||""}catch(e){}
-  db.doc("access/helpers").onSnapshot(s=>{S.access=(s.exists&&s.data().map)||{};S.accessLoaded=true;applyAccess();render();scheduleRosterKeys()},e=>{console.error(e);S.accessLoaded=true;render()});
+  db.doc("access/helpers").onSnapshot(s=>{S.access=(s.exists&&s.data().map)||{};S.accessKeys=(s.exists&&s.data().keys)||{};S.accessLoaded=true;applyAccess();render();scheduleRosterKeys()},e=>{console.error(e);S.accessLoaded=true;render()});
   db.collection("requests").onSnapshot(s=>{S.requests=s.docs.map(d=>Object.assign({id:d.id},d.data()));render()},()=>{});
-  if(S.isAdmin)db.doc("owners/list").onSnapshot(s=>{S.ownerList=(s.exists&&Array.isArray(s.data().emails))?s.data().emails:null;render()},()=>{});
+  if(S.isAdmin)db.doc("owners/list").onSnapshot(s=>{S.ownerList=(s.exists&&Array.isArray(s.data().emails))?s.data().emails:null;S.ownerUids=(s.exists&&Array.isArray(s.data().uids))?s.data().uids:[];render()},()=>{});
   if(S.isAdmin)db.doc("secret/gate").onSnapshot(s=>{S.gateCode=(s.exists&&s.data().code)||"";render()},()=>{});
   db.doc("config/main").onSnapshot(s=>{if(s.exists&&Array.isArray(s.data().groups))S.config.groups=s.data().groups.slice(0,6);render()},()=>{});
   subscribeWeek();
