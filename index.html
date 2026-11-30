@@ -195,19 +195,17 @@ td.stick{white-space:normal;word-break:break-word;min-width:7em;max-width:14em}
 .zoombar button{border:0;background:transparent;color:var(--ink);font:inherit;font-weight:700;font-size:15px;min-width:38px;height:34px;border-radius:999px;cursor:pointer}
 .zoombar button:active{background:var(--line)}
 .zoombar .zv{font-size:12px;color:var(--muted);min-width:40px;display:flex;align-items:center;justify-content:center}
-.guide-bg{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:40;display:flex;align-items:center;justify-content:center;padding:16px}
-.guide{background:var(--paper);color:var(--ink);border-radius:14px;max-width:560px;width:100%;max-height:88vh;overflow-y:auto;padding:20px 20px 16px;display:flex;flex-direction:column;gap:12px}
-.guide h2{margin:0;font-size:19px}
-.guide .ghead{display:flex;justify-content:space-between;align-items:baseline;gap:8px}.guide .gstep{color:var(--muted);font-size:14px;white-space:nowrap}
-.guide .gdots{display:flex;gap:6px}.guide .gdots span{flex:1;height:5px;border-radius:3px;background:var(--line)}.guide .gdots span.done{background:var(--muted)}.guide .gdots span.on{background:var(--accent)}
-.guide .gbody{font-size:17px;line-height:1.7;min-height:7.5em}
-.guide .gbtns{display:grid;grid-template-columns:1fr 1.4fr;gap:10px}.guide .gbtns .btn{min-height:48px;font-size:17px}
-.guide .gbtns .btn[disabled]{opacity:.4}
-.guide .gskip{align-self:center;font-size:13px}
-.guide .gtabs{display:flex;gap:6px;flex-wrap:wrap}.guide .gtabs button{flex:1;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:999px;padding:7px 10px;font:inherit;font-size:14px;font-weight:700;cursor:pointer}
-.guide .gtabs button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink);border-color:transparent}
-@media (max-width:600px){.guide-bg{align-items:flex-end;padding:0}.guide{border-radius:16px 16px 0 0;max-height:85vh;padding:18px 16px calc(16px + env(safe-area-inset-bottom,0px))}}
-body.guide-open .zoombar{display:none}
+.gblock{position:fixed;inset:0;z-index:40}
+.gspot{position:fixed;z-index:41;border:4px solid #ffc400;border-radius:10px;box-shadow:0 0 0 3px rgba(255,196,0,.4);pointer-events:none}
+.gdim{position:fixed;z-index:40;background:rgba(0,0,0,.62);pointer-events:none}
+.gtip{position:fixed;left:12px;right:12px;z-index:42;margin:0 auto;max-width:460px;background:var(--paper);color:var(--ink);border-radius:14px;padding:14px 16px 14px;display:flex;flex-direction:column;gap:10px;box-shadow:0 6px 24px rgba(0,0,0,.35)}
+.gtip.gcenter{top:auto!important;bottom:calc(16px + env(safe-area-inset-bottom,0px))}
+.gtip h2{margin:0;font-size:19px}.gtip .gbody{font-size:16px;line-height:1.65}
+.gtip .ghead{display:flex;justify-content:space-between;align-items:center;gap:8px}.gtip .gstep{color:var(--muted);font-size:13px}
+.gtip .gx{border:0;background:transparent;color:var(--muted);font:inherit;font-size:14px;padding:6px 4px;cursor:pointer;text-decoration:underline}
+.gtip .gdots{display:flex;gap:5px}.gtip .gdots span{flex:1;height:5px;border-radius:3px;background:var(--line)}.gtip .gdots span.done{background:var(--muted)}.gtip .gdots span.on{background:var(--accent)}
+.gtip .gbtns{display:grid;grid-template-columns:1fr 1.4fr;gap:10px}.gtip .gbtns .btn{min-height:46px;font-size:17px}.gtip .gbtns .btn[disabled]{opacity:.4}
+body.guide-open .zoombar{z-index:39}
 html,body{margin:0}
 #gate{position:fixed;inset:0;z-index:50;background:var(--bg);display:flex;align-items:flex-start;justify-content:center;padding:calc(48px + env(safe-area-inset-top,0px)) 16px 32px;overflow:auto}
 .gate-card{width:100%;max-width:420px;background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:24px;display:flex;flex-direction:column;gap:12px}
@@ -489,45 +487,66 @@ document.addEventListener("click",e=>{const b=e.target.closest&&e.target.closest
 setTimeout(()=>setZoom(curZoom()),0);
 /* ---------- 第一次使用教學（管理者、點心服事者、學員各一份） ---------- */
 function roleOf(){if(S.isAdmin&&!S.previewStudent)return "admin";if(S.lockGrade&&!S.previewStudent)return "helper";return "student"}
+/* 每一步：sel＝要框起來的地方（找不到就用後面的備用），tab＝先切到哪個分頁 */
+const TL=t=>`nav.tabs a[href="#${t}"]`;
 const GUIDE={
-  admin:{t:"管理者使用教學",s:[
-    "<b>選年級、選週次</b>：最上面選「一年級」「二年級」或「全部」（全部＝兩個年級的財務合計）；用「‹ 上週」「下週 ›」切換週次。",
-    "<b>品項與特價</b>：把品項（品名, 價格, 有效日期）整段貼上，或選 Excel 檔，會照順序排好，同樣的品項自動合併。一年級、二年級的品項分開。勾選左邊方框可以一次刪除、停售或合併；有效日期點一下就能改，按 ✕ 清除。",
-    "<b>點收貨表</b>：每週填「本週進貨」「本週上架」，點完貨填「本週盤點」；灰色數字是自動帶入的上週盤點。上架後庫存、售出、總庫存都會自動算。紅底＝30 天內到期，黃底＝總庫存少於 30。",
-    "<b>每週登記表</b>：點學員名字畫記、勾選已付款；「名單管理」可以匯入名單、一次勾選多人刪除或設成點心服事者；可以下載 A3 登記表 PDF 列印。",
-    "<b>暢銷與未售出、財務報表</b>：看每週賣得好的、沒賣出的品項，以及收入、奉獻款、支出。很多地方有「複製」按鈕，可以直接貼到 LINE。",
-    "<b>權限設定</b>：核准點心服事者的申請；「學期設定」「備份全部資料」在最上面。",
-    "<b>畫面大小</b>：右下角 A− / A＋ 可以縮小、放大；「教學」可以再看一次這份說明。"]},
-  helper:{t:"點心服事者使用教學",s:[
-    "你只會看到自己服事的年級；用最上面的「‹ 上週」「下週 ›」切換週次。",
-    "<b>點收貨表</b>：買回來的填「本週進貨」，拿到架上的填「本週上架」，點完貨填「本週盤點」。灰色數字是自動帶入的上週盤點，不用重打。紅底＝快過期，黃底＝庫存少於 30。",
-    "<b>品項與特價</b>：新增或貼上品項、改價格、開特價、填有效日期（點一下就能改，按 ✕ 清除）。",
-    "<b>每週登記表</b>：點學員名字就能幫他畫記；收到錢後勾選「已付款」。「還沒繳費」旁邊有「複製所有人名」按鈕，可以貼到 LINE 提醒大家。",
-    "<b>暢銷與未售出</b>：看哪些賣得好、哪些沒賣出、哪些快過期。",
-    "<b>畫面大小</b>：右下角 A− / A＋ 可以縮小、放大；「教學」可以再看一次這份說明。"]},
-  student:{t:"學員使用教學",s:[
-    "用<b>學號＋名字</b>登入（和學員名單上的一樣），同一支手機之後不用再登入。",
-    "登入後輸入學號或名字查詢，就能看到自己<b>這週拿了哪些點心、要付多少錢、有沒有付清</b>，下面還有整個學期的累計。",
-    "用上面的「‹ 上週」「下週 ›」可以看之前的週次。",
-    "如果你是<b>點心服事者</b>，打開「我是點心服事者」，選你服事的年級送出申請，負責人核准後就能使用。",
-    "<b>畫面大小</b>：右下角 A− / A＋ 可以縮小、放大；「教學」可以再看一次這份說明。"]}
+  admin:{t:"管理者教學",s:[
+    {sel:".gradesw",h:"選年級",x:"先選要看的年級：「一年級」「二年級」；選「全部」可以看兩個年級的財務合計。"},
+    {sel:".weekbox .lbl, .weekbox",h:"選週次",x:"按「‹ 上週」「下週 ›」切換週次，「回本週」回到這一週。"},
+    {tab:"special",sel:TL("special"),h:"品項與特價",x:"這裡管理品項：改價格、開特價、填有效日期（點日期就能改，按 ✕ 清除）。勾選左邊方框可以一次刪除、停售或合併。"},
+    {tab:"receive",sel:"#bulkProd, "+TL("receive"),h:"一次加入很多品項",x:"把「品名, 價格, 有效日期」整段貼在這裡，或選 Excel 檔，按「加入品項」。會照貼上的順序排好，同樣的品項自動合併。"},
+    {tab:"receive",sel:TL("receive"),h:"點收貨表",x:"每週填「本週進貨」「本週上架」，點完貨填「本週盤點」。灰色數字是自動帶入的上週盤點。紅底＝快過期，黃底＝庫存少於 30。"},
+    {tab:"weekly",sel:TL("weekly"),h:"每週登記表",x:"點學員名字幫他畫記，收到錢後勾選已付款。「名單管理」可以匯入名單、設定點心服事者；「列印空白表」可以下載 A3 登記表。"},
+    {tab:"weekly",sel:'[data-act="copyUnpaid"][data-mode="names"], '+TL("weekly"),h:"複製還沒繳費的人",x:"按「複製所有人名」，就能把還沒繳費的人貼到 LINE 提醒大家。"},
+    {tab:"ranking",sel:TL("ranking"),h:"暢銷與未售出",x:"看這週賣得好的、沒賣出的、快過期的品項，都有複製按鈕。"},
+    {tab:"finance",sel:TL("finance"),h:"財務報表",x:"看收入、奉獻款、進貨支出和結餘，也可以下載成 Excel。"},
+    {tab:"access",sel:"#accessTab",h:"權限設定",x:"核准點心服事者的申請，也可以從學員名單直接指定。"},
+    {sel:"#semBtn, .weekbox",h:"學期設定、備份",x:"「學期設定」設定每學期的起訖日期；「備份全部資料」可以下載一份完整備份。"},
+    {sel:"#zoombar",h:"放大縮小、再看教學",x:"字太小就按 A＋，太大按 A−。想再看一次教學，按「教學」。"}]},
+  helper:{t:"點心服事者教學",s:[
+    {sel:".weekbox .lbl, .weekbox",h:"選週次",x:"你只會看到自己服事的年級。按「‹ 上週」「下週 ›」切換週次。"},
+    {tab:"receive",sel:TL("receive"),h:"點收貨表",x:"買回來的填「本週進貨」，拿到架上的填「本週上架」，點完貨填「本週盤點」。灰色數字是自動帶入的上週盤點，不用重打。"},
+    {tab:"special",sel:TL("special"),h:"品項與特價",x:"新增品項、改價格、開特價、填有效日期（點日期就能改，按 ✕ 清除）。"},
+    {tab:"weekly",sel:TL("weekly"),h:"每週登記表",x:"點學員名字就能幫他畫記；收到錢後勾選「已付款」。"},
+    {tab:"weekly",sel:'[data-act="copyUnpaid"][data-mode="names"], '+TL("weekly"),h:"複製還沒繳費的人",x:"按「複製所有人名」，貼到 LINE 提醒大家繳費。"},
+    {tab:"ranking",sel:TL("ranking"),h:"暢銷與未售出",x:"看哪些賣得好、哪些沒賣出、哪些快過期。"},
+    {sel:"#zoombar",h:"放大縮小、再看教學",x:"字太小就按 A＋，太大按 A−。想再看一次教學，按「教學」。"}]},
+  student:{t:"學員教學",s:[
+    {sel:"#lk-q",h:"查詢我的點心費",x:"在這裡輸入你的學號或名字，按「查詢」，就能看到這週拿了哪些點心、要付多少、有沒有付清。"},
+    {sel:".weekbox .lbl, .weekbox",h:"看其他週",x:"按「‹ 上週」「下週 ›」可以看之前的週次。"},
+    {sel:"#main details.panel",h:"我是點心服事者",x:"如果你是點心服事者，打開這裡，選你服事的年級送出申請，負責人核准後就能使用。"},
+    {sel:"#zoombar",h:"放大縮小、再看教學",x:"字太小就按 A＋，太大按 A−。想再看一次教學，按「教學」。"}]}
 };
-function showGuide(role,force){const root=document.getElementById("modalRoot");if(!root||!GUIDE[role])return;let k=0;const own=role;
-  const roles=S.isAdmin&&!S.previewStudent?["admin","helper","student"]:[role];const RN={admin:"管理者",helper:"點心服事者",student:"學員"};
-  const close=()=>{try{localStorage.setItem("guide:"+own,"1")}catch(e){}root.innerHTML="";document.body.classList.remove("guide-open")};
-  const draw=()=>{const g=GUIDE[role],n=g.s.length,last=k===n-1;
-    root.innerHTML=`<div class="guide-bg" id="guideBg"><div class="guide" role="dialog" aria-modal="true" aria-label="${g.t}">
-      ${roles.length>1?`<div class="gtabs" role="group" aria-label="選擇要看的教學">${roles.map(r=>`<button type="button" data-grole="${r}" aria-pressed="${r===role}">${RN[r]}</button>`).join("")}</div>`:""}
-      <div class="ghead"><h2>${g.t}</h2><span class="gstep">步驟 ${k+1} / ${n}</span></div>
-      <div class="gdots" aria-hidden="true">${g.s.map((_,x)=>`<span class="${x===k?"on":x<k?"done":""}"></span>`).join("")}</div>
-      <div class="gbody">${g.s[k]}</div>
-      <div class="gbtns"><button type="button" class="btn g-big" id="gPrev" ${k===0?"disabled":""}>上一步</button><button type="button" class="btn pri g-big" id="gNext">${last?"完成":"下一步"}</button></div>
-      <button type="button" class="btn ghost sm gskip" id="gSkip">${last?"關閉":"跳過教學"}（之後可按右下角「教學」再看）</button></div></div>`;
+function guideTarget(sel){for(const one of sel.split(/,\s*(?![^\[]*\])/)){const el=document.querySelector(one);if(el&&el.offsetParent!==null||(el&&getComputedStyle(el).position==="fixed"))return el}return null}
+function showGuide(role){const root=document.getElementById("modalRoot");const g=GUIDE[role];if(!root||!g)return;let k=0;const back=location.hash;
+  const close=()=>{try{localStorage.setItem("guide:"+role,"1")}catch(e){}root.innerHTML="";document.body.classList.remove("guide-open");window.removeEventListener("resize",place);if(location.hash!==back){location.hash=back||"#receive"}};
+  let el=null;
+  function place(){const spot=document.getElementById("gSpot"),tip=document.getElementById("gTip");if(!spot||!tip)return;
+    const vw=window.innerWidth,vh=window.innerHeight;
+    const D=[1,2,3,4].map(x=>document.getElementById("gD"+x));
+    if(!el){spot.style.cssText="display:none";D[0].style.cssText="left:0;top:0;right:0;bottom:0";D[1].style.cssText=D[2].style.cssText=D[3].style.cssText="display:none";tip.className="gtip gcenter";tip.style.top=tip.style.bottom="";return}
+    const r=el.getBoundingClientRect(),pad=6,L=Math.max(0,r.left-pad),T=Math.max(0,r.top-pad),R=Math.min(vw,r.right+pad),B=Math.min(vh,r.bottom+pad);
+    spot.style.cssText=`left:${L}px;top:${T}px;width:${R-L}px;height:${B-T}px`;
+    D[0].style.cssText=`left:0;right:0;top:0;height:${T}px`;D[1].style.cssText=`left:0;right:0;top:${B}px;bottom:0`;D[2].style.cssText=`left:0;width:${L}px;top:${T}px;height:${B-T}px`;D[3].style.cssText=`left:${R}px;right:0;top:${T}px;height:${B-T}px`;
+    tip.className="gtip";const th=tip.offsetHeight;
+    if(r.bottom+14+th<vh-8){tip.style.top=(r.bottom+pad+10)+"px";tip.style.bottom=""}
+    else if(r.top-14-th>8){tip.style.top=(r.top-pad-10-th)+"px";tip.style.bottom=""}
+    else{tip.className="gtip gcenter";tip.style.top="";tip.style.bottom=""}}
+  function draw(){const st=g.s[k],n=g.s.length,last=k===n-1;
+    if(st.tab&&location.hash!=="#"+st.tab)location.hash=st.tab;
+    root.innerHTML=`<div class="gblock"></div><div class="gdim" id="gD1"></div><div class="gdim" id="gD2"></div><div class="gdim" id="gD3"></div><div class="gdim" id="gD4"></div><div class="gspot" id="gSpot"></div>
+      <div class="gtip" id="gTip" role="dialog" aria-modal="true" aria-label="${g.t}">
+        <div class="ghead"><span class="gstep">${g.t}・步驟 ${k+1} / ${n}</span><button type="button" class="gx" id="gSkip" aria-label="關閉教學">${last?"關閉":"跳過"}</button></div>
+        <div class="gdots" aria-hidden="true">${g.s.map((_,x)=>`<span class="${x===k?"on":x<k?"done":""}"></span>`).join("")}</div>
+        <h2>${st.h}</h2><div class="gbody">${st.x}</div>
+        <div class="gbtns"><button type="button" class="btn" id="gPrev" ${k===0?"disabled":""}>上一步</button><button type="button" class="btn pri" id="gNext">${last?"完成":"下一步"}</button></div>
+      </div>`;
     document.getElementById("gPrev").onclick=()=>{if(k>0){k--;draw()}};
     document.getElementById("gNext").onclick=()=>{if(last)close();else{k++;draw()}};
     document.getElementById("gSkip").onclick=close;
-    root.querySelectorAll("[data-grole]").forEach(b=>b.onclick=()=>{role=b.dataset.grole;k=0;draw()});};
-  document.body.classList.add("guide-open");draw()}
+    el=null;place();
+    setTimeout(()=>{el=guideTarget(st.sel);if(el){try{el.scrollIntoView({block:"center",inline:"center",behavior:"instant"})}catch(e){el.scrollIntoView()}}setTimeout(place,120)},180)}
+  document.body.classList.add("guide-open");window.addEventListener("resize",place);draw()}
 let guideShown=false;
 function maybeGuide(){if(guideShown||!S.ready)return;if(!S.isAdmin&&(!S.accessLoaded||!S.semLoaded))return;const role=roleOf();let seen=false;try{seen=localStorage.getItem("guide:"+role)==="1"}catch(e){}
   guideShown=true;if(!seen)setTimeout(()=>showGuide(role),400)}
