@@ -252,10 +252,6 @@ function parseYmd(s){const [y,m,d]=s.split("-").map(Number);return new Date(y,m-
 function addDays(s,n){const d=parseYmd(s);d.setDate(d.getDate()+n);return ymd(d)}
 function weekLabel(k){const a=parseYmd(k),b=parseYmd(addDays(k,6));return `${a.getMonth()+1}/${a.getDate()}（一）– ${b.getMonth()+1}/${b.getDate()}（日）`}
 function toast(msg){const t=$("#toast");t.textContent=msg;t.hidden=false;clearTimeout(toast._t);toast._t=setTimeout(()=>t.hidden=true,2200)}
-/* 「輔訓」是共用代號：每組都有一位，用「代號＋名字」分辨；其他學號不能重複 */
-const SPECIAL_SIDS=["輔訓"];
-function isSpecialSid(x){return SPECIAL_SIDS.includes(String(x??"").trim())}
-function sameStu(s,sid,name){if(String(s.sid??"").trim()!==String(sid??"").trim())return false;return isSpecialSid(sid)?String(s.name??"").replace(/\s+/g,"")===String(name??"").replace(/\s+/g,""):true}
 function numOrNull(v){if(v===""||v==null)return null;const n=Number(v);return isFinite(n)?n:null}
 function daysUntil(s){if(!s)return null;const today=new Date();const a=new Date(today.getFullYear(),today.getMonth(),today.getDate());return Math.round((parseYmd(s)-a)/86400000)}
 function expTag(s){const d=daysUntil(s);if(d==null)return "";if(d<0)return `<span class="tag bad">已過期</span>`;if(d<30)return `<span class="tag sale">${d===0?"今天到期":"剩 "+d+" 天"}</span>`;return ""}
@@ -1063,7 +1059,7 @@ document.addEventListener("submit",async e=>{
     ["item","qty","amt"].forEach(k=>{$("#pu-"+k+"-"+g).value=""});document.activeElement&&document.activeElement.blur&&document.activeElement.blur();toast("已加入 "+item);return}
   if(e.target.id==="addStu"){e.preventDefault();const name=$("#ns-name").value.trim();if(!name){toast("請填姓名");return}
     const data={group:Number($("#ns-group").value),name,sid:$("#ns-sid").value.trim(),gender:$("#ns-gender").value,grade:$("#ns-grade").value};
-    if(data.sid&&S.students.some(s=>sameStu(s,data.sid,data.name))){toast(isSpecialSid(data.sid)?"已經有一位叫 "+data.name+" 的輔訓了":"學號 "+data.sid+" 已經有人用了");return}
+    if(data.sid&&S.students.some(s=>s.sid===data.sid)){toast("學號 "+data.sid+" 已經有人用了");return}
     try{await S.db.collection("students").add(data);toast("已新增 "+name);$("#ns-name").value="";$("#ns-sid").value="";$("#ns-name").blur()}catch(err){handleWriteErr(err)}return}
   if(e.target.id!=="addProd")return; e.preventDefault();
   const name=$("#np-name").value.trim(),price=numOrNull($("#np-price").value);
@@ -1090,7 +1086,7 @@ async function bulkStudents(){
   for(const l of lines){let [g,name,sid,gender,gr]=splitLine(l);const gi=Number(String(g).replace(/[^\d]/g,""));
     if(!(gi>=1&&gi<=6)||!name){bad++;continue}
     const data={group:gi,name,sid:sid||"",gender:/姊|女/.test(gender||"")?"姊妹":"弟兄"};const pg=parseGrade(gr);if(pg)data.grade=pg;
-    try{const ex=sid&&S.students.find(s=>sameStu(s,sid,name));if(ex)await S.db.doc("students/"+ex.id).update(data);else await S.db.collection("students").add(data);n++}catch(e){handleWriteErr(e);break}}
+    try{const ex=sid&&S.students.find(s=>s.sid===sid);if(ex)await S.db.doc("students/"+ex.id).update(data);else await S.db.collection("students").add(data);n++}catch(e){handleWriteErr(e);break}}
   $("#bulkStu").value="";toast(`已加入／更新 ${n} 位`+(bad?`，${bad} 行格式不對略過`:""));
 }
 async function loadSample(){
@@ -1163,7 +1159,7 @@ async function importRosterFile(file){
   let parsed;try{const buf=await file.arrayBuffer();parsed=parseRosterWorkbook(XLSX.read(buf,{type:"array"}))}catch(e){S.importMsg=`<div class="notice bad">這個檔案讀不出來，請確認是 Excel 或 CSV 檔。</div>`;render();return}
   const {out,skipped}=parsed;let add=0,upd=0,del=0,noG=0;const seen=new Set();
   for(const r of out){const data={group:r.group,name:r.name,sid:r.sid,gender:r.gender||"弟兄"};if(r.grade)data.grade=r.grade;else if(S.grade!=="all")data.grade=S.grade;if(!r.gender)noG++;
-    const ex=(r.sid&&S.students.find(s=>sameStu(s,r.sid,r.name)))||S.students.find(s=>!s.sid&&s.name===r.name&&Number(s.group)===r.group)||(!r.sid&&S.students.find(s=>s.name===r.name&&Number(s.group)===r.group));
+    const ex=(r.sid&&S.students.find(s=>s.sid===r.sid))||S.students.find(s=>!s.sid&&s.name===r.name&&Number(s.group)===r.group)||(!r.sid&&S.students.find(s=>s.name===r.name&&Number(s.group)===r.group));
     try{if(ex){seen.add(ex.id);await S.db.doc("students/"+ex.id).update(data);upd++}else{const ref=await S.db.collection("students").add(data);seen.add(ref.id);add++}}catch(e){handleWriteErr(e);break}}
   if(S.replaceRoster&&out.length){for(const st of S.students.slice()){if(!seen.has(st.id)){try{await S.db.doc("students/"+st.id).delete();del++}catch(e){}}}}
   S.importMsg=`<div class="notice" style="background:var(--accent-soft)"><b>「${esc(file.name)}」匯入完成：</b>新增 ${add} 位、更新 ${upd} 位${del?`、刪除 ${del} 位`:""}。
