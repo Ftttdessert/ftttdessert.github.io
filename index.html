@@ -812,6 +812,12 @@ function viewAccess(){
   h+=`<div class="panel" style="display:flex;flex-direction:column;gap:8px"><h3>直接搜尋開通</h3>
     <input id="accSearch" placeholder="輸入姓名或 email 搜尋（對方要先登入過一次）" autocomplete="off">
     <div id="accHits" class="muted" style="font-size:13px">輸入後會列出符合的人。</div></div>`;
+  const myEm=myEmail(), OL=ownerEmails();
+  h+=`<div class="panel" style="display:flex;flex-direction:column;gap:8px"><h3>負責人信箱</h3>
+    <p class="muted" style="margin:0;font-size:13px">負責人可以看財務報表、管理權限和學期。要換人：先「新增負責人」，請對方用那個信箱按「用 Google 帳號登入」，確認可以用之後，再把舊的移除。</p>
+    <div class="tablebox"><table><tbody>${OL.map(em=>`<tr><td><b>${esc(em)}</b>${em===myEm?' <span class="tag ok">你</span>':""}</td><td style="text-align:right">${OL.length<2?'<span class="muted" style="font-size:12px">至少要有一位</span>':S.confirmOwner===em?`<button class="btn sm danger" data-act="rmOwnerYes" data-email="${esc(em)}">確定移除</button> <button class="btn sm" data-act="rmOwnerNo">取消</button>`:`<button class="btn sm ghost danger" data-act="rmOwner" data-email="${esc(em)}">移除</button>`}</td></tr>`).join("")}</tbody></table></div>
+    ${S.confirmOwner&&S.confirmOwner===myEm?'<div class="notice bad">移除自己之後，你就看不到財務報表和權限設定了。</div>':""}
+    <form class="form-inline" id="ownerForm"><input id="owner-email" type="email" placeholder="新負責人的 Google 信箱" autocomplete="off"><button class="btn pri" type="submit">新增負責人</button></form></div>`;
   h+=`<div class="panel" style="display:flex;flex-direction:column;gap:8px"><h3>入場通行碼</h3>
     ${S.gateCode?`<p style="margin:0">目前通行碼：<b class="num" style="font-size:18px">${esc(S.gateCode)}</b></p><p class="muted" style="margin:0;font-size:13px">把網址和通行碼告訴學員、服事者。每個人第一次登入時輸入一次就好。改通行碼不會把已經進來的人踢出去。</p>`:`<div class="notice bad">還沒設定通行碼：除了你以外，沒有人能進入帳本。請先設定一個。</div>`}
     <form class="form-inline" id="gateForm"><input id="gate-code" placeholder="設定新的通行碼（至少 4 個字）" autocomplete="off"><button class="btn pri" type="submit">儲存通行碼</button></form></div>`;
@@ -823,6 +829,14 @@ function viewAccess(){
 }
 document.addEventListener("submit",async e=>{if(e.target.id!=="gateForm")return;e.preventDefault();const inp=$("#gate-code");const v=(inp.value||"").trim();if(v.length<4){toast("通行碼至少 4 個字");return}try{await S.db.doc("secret/gate").set({code:v,at:new Date().toISOString()});inp.value="";inp.blur();toast("通行碼已更新")}catch(err){handleWriteErr(err)}});
 document.addEventListener("change",e=>{if(e.target.id==="moveFile"&&e.target.files&&e.target.files[0]){const f=e.target.files[0];e.target.value="";importMove(f)}});
+function myEmail(){return String((window.FB&&window.FB.user&&window.FB.user.email)||"").toLowerCase()}
+function ownerEmails(){return (S.ownerList&&S.ownerList.length)?S.ownerList:(myEmail()?[myEmail()]:[])}
+async function saveOwners(list){try{await S.db.doc("owners/list").set({emails:list,at:new Date().toISOString()});toast("負責人已更新");return true}catch(err){handleWriteErr(err);return false}}
+document.addEventListener("submit",async e=>{if(e.target.id!=="ownerForm")return;e.preventDefault();const inp=$("#owner-email");const v=(inp.value||"").trim().toLowerCase();if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)){toast("請輸入正確的信箱");return}const L=ownerEmails();if(L.includes(v)){toast("已經是負責人了");return}inp.value="";inp.blur();await saveOwners([...L,v])});
+document.addEventListener("click",async e=>{const a=e.target.closest&&e.target.closest("[data-act]");if(!a)return;const act=a.dataset.act;
+  if(act==="rmOwner"){S.confirmOwner=a.dataset.email;render()}
+  else if(act==="rmOwnerNo"){S.confirmOwner=null;render()}
+  else if(act==="rmOwnerYes"){const em=a.dataset.email;S.confirmOwner=null;const L=ownerEmails().filter(x=>x!==em);if(!L.length){toast("至少要有一位負責人");render();return}const ok=await saveOwners(L);if(ok&&em===myEmail()){try{localStorage.removeItem("owner:"+window.FB.user.uid)}catch(x){}setTimeout(()=>location.reload(),900)}}});
 async function importMove(f){
   if(!S.isAdmin||!S.db||!window.FB)return;
   let d;try{d=JSON.parse(await f.text())}catch(e){toast("檔案讀不出來，請確認是「搬家檔」.json");return}
@@ -1171,6 +1185,7 @@ async function boot(){
   try{S.lookupQ=localStorage.getItem("lookupQ")||""}catch(e){}
   db.doc("access/helpers").onSnapshot(s=>{S.access=(s.exists&&s.data().map)||{};S.accessLoaded=true;applyAccess();render()},e=>{console.error(e);S.accessLoaded=true;render()});
   db.collection("requests").onSnapshot(s=>{S.requests=s.docs.map(d=>Object.assign({id:d.id},d.data()));render()},()=>{});
+  if(S.isAdmin)db.doc("owners/list").onSnapshot(s=>{S.ownerList=(s.exists&&Array.isArray(s.data().emails))?s.data().emails:null;render()},()=>{});
   if(S.isAdmin)db.doc("secret/gate").onSnapshot(s=>{S.gateCode=(s.exists&&s.data().code)||"";render()},()=>{});
   db.doc("config/main").onSnapshot(s=>{if(s.exists&&Array.isArray(s.data().groups))S.config.groups=s.data().groups.slice(0,6);render()},()=>{});
   subscribeWeek();
