@@ -257,9 +257,8 @@ function numOrNull(v){if(v===""||v==null)return null;const n=Number(v);return is
 function daysUntil(s){if(!s)return null;const today=new Date();const a=new Date(today.getFullYear(),today.getMonth(),today.getDate());return Math.round((parseYmd(s)-a)/86400000)}
 function expTag(s){const d=daysUntil(s);if(d==null)return "";if(d<0)return `<span class="tag bad">已過期</span>`;if(d<30)return `<span class="tag sale">${d===0?"今天到期":"剩 "+d+" 天"}</span>`;return ""}
 function expCls(s){const d=daysUntil(s);if(d==null)return "";return d<30?"row-expired":""}
-/* 紅底：30 天內到期或已過期；黃底：總庫存（架上＋庫存）少於 30 個 */
-function totalStockOf(p){const si=stockInfo(p.id);let st=0,known=false;for(const lk of curLocs()){const v=storeLeft(p.id,lk);if(v!=null){st+=v;known=true}}
-  const has=si.avail>0||si.close!=null||known;return has?(si.stock||0)+st:null}
+/* 紅底：30 天內到期或已過期；黃底：總庫存（本週進貨＋上週盤點＋本週上架）少於 30 個 */
+function totalStockOf(p){let st=0,known=false;for(const lk of curLocs()){const v=storeLeft(p.id,lk);if(v!=null){st+=v;known=true}}return known?st:null}
 function rowCls(p){const e=expCls(p.expiry);if(e)return e;const t=totalStockOf(p);return t!=null&&t<30?"row-soon":""}
 
 /* ---------- state ---------- */
@@ -295,9 +294,8 @@ function prevEnd(pid,lk){const s=rawStock(S.prevWeek,pid,lk);if(s.close!=null)re
 function locOpen(pid,lk){const s=rawStock(S.week,pid,lk);return s.open!=null?Number(s.open):prevEnd(pid,lk)}
 function locRecv(pid,lk){return Number(rawStock(S.week,pid,lk).recv||0)}
 function locClose(pid,lk){const c=rawStock(S.week,pid,lk).close;return c==null?null:Number(c)}
-/* 總庫存（倉庫剩下的）＝ 從第一次填「本週進貨」那週開始，累計（本週進貨 − 本週上架） */
-function storeLeft(pid,lk){const W=(S.allWeeks||[]).filter(w=>w.key&&w.key<S.weekKey).sort((a,b)=>a.key.localeCompare(b.key));W.push({key:S.weekKey,stock:(S.week&&S.week.stock)||{}});
-  let n=0,on=false;for(const w of W){const r=rawStock(w,pid,lk);if(r.buy!=null)on=true;if(on)n+=Number(r.buy||0)-Number(r.recv||0)}return on?n:null}
+/* 總庫存 ＝ 本週進貨 ＋ 上週盤點 ＋ 本週上架 */
+function storeLeft(pid,lk){const r=rawStock(S.week,pid,lk),o=locOpen(pid,lk);if(r.buy==null&&o==null&&r.recv==null)return null;return Number(r.buy||0)+Number(o||0)+Number(r.recv||0)}
 function locAvail(pid,lk){return (locOpen(pid,lk)||0)+locRecv(pid,lk)}
 function stockInfo(pid){let open=0,recv=0,close=0,anyClose=false,complete=true;
   for(const lk of curLocs()){open+=locOpen(pid,lk)||0;recv+=locRecv(pid,lk);const c=locClose(pid,lk);if(c!=null){anyClose=true;close+=c}else if(locAvail(pid,lk)>0)complete=false}
@@ -482,9 +480,9 @@ function sampleBanner(){
 /* ===== 點收貨表 ===== */
 function viewReceive(){
   const ps=activeProducts();
-  let h=`<div class="sechead"><h2>點收貨表 <span class="tag ${S.grade==="2"?"sis":S.grade==="1"?"bro":"off"}">${GRADE_NAME[S.grade]}</span></h2><p>${S.grade==="2"?"二年級只有六樓。":S.grade==="1"?"一年級有七樓、地下室，分開填，右邊自動合計。":"這裡是一年級（七樓、地下室）＋二年級（六樓）的合計，也可以直接填。"}灰色數字是自動帶入的「上週盤點」（架上剩下的），不用重打。買回來的填「本週進貨」，拿到架上的填「本週上架」；「上架後庫存」＝上週盤點＋本週上架（架上的數量），「總庫存」＝之前的庫存＋本週進貨−本週上架（還沒上架、留在庫存的數量），都會自動算。點完貨填「本週盤點」，售出＝上架後庫存−本週盤點。第一次使用時，請把庫存原本有的數量也填進「本週進貨」。</p></div>`;
+  let h=`<div class="sechead"><h2>點收貨表 <span class="tag ${S.grade==="2"?"sis":S.grade==="1"?"bro":"off"}">${GRADE_NAME[S.grade]}</span></h2><p>${S.grade==="2"?"二年級只有六樓。":S.grade==="1"?"一年級有七樓、地下室，分開填，右邊自動合計。":"這裡是一年級（七樓、地下室）＋二年級（六樓）的合計，也可以直接填。"}灰色數字是自動帶入的「上週盤點」（架上剩下的），不用重打。買回來的填「本週進貨」，拿到架上的填「本週上架」；「上架後庫存」＝上週盤點＋本週上架（架上的數量），「總庫存」＝本週進貨＋上週盤點＋本週上架，都會自動算。點完貨填「本週盤點」，售出＝上架後庫存−本週盤點。第一次使用時，請把庫存原本有的數量也填進「本週進貨」。</p></div>`;
   h+=sampleBanner();
-  h+=`<p class="muted" style="margin:0;font-size:13px"><span style="display:inline-block;width:12px;height:12px;background:var(--bad-soft);border:1px solid var(--line);vertical-align:-1px"></span> 紅底＝30 天內到期或已過期　<span style="display:inline-block;width:12px;height:12px;background:var(--sale-soft);border:1px solid var(--line);vertical-align:-1px"></span> 黃底＝總庫存（架上＋庫存）少於 30 個</p>`;
+  h+=`<p class="muted" style="margin:0;font-size:13px"><span style="display:inline-block;width:12px;height:12px;background:var(--bad-soft);border:1px solid var(--line);vertical-align:-1px"></span> 紅底＝30 天內到期或已過期　<span style="display:inline-block;width:12px;height:12px;background:var(--sale-soft);border:1px solid var(--line);vertical-align:-1px"></span> 黃底＝總庫存少於 30 個</p>`;
   const exp=ps.filter(p=>{const d=daysUntil(p.expiry);return d!=null&&d<30});
   if(exp.length) h+=`<div class="notice ${exp.some(p=>daysUntil(p.expiry)<0)?"bad":""}"><b>30 天內到期／已過期：</b>${exp.map(p=>`${esc(p.name)}（${esc(p.expiry)}）`).join("、")}</div>`;
   if(!ps.length) return h+`<div class="empty">還沒有品項。到「品項與特價」新增，或用下方表單。</div>`+addProductForm();
@@ -524,7 +522,7 @@ function viewReceive(){
     <tbody>${rows}</tbody>
     <tfoot><tr><td class="stick">合計</td><td colspan="${curLocs().length*6}" class="lb"></td><td class="r num lb">${T.buy}</td><td class="r num">${T.open}</td><td class="r num">${T.recv}</td><td class="r num">${T.open+T.recv}</td><td class="r num">${T.close}</td><td class="r num">${T.sold}</td><td class="r num">${T.storeOn?T.store:"—"}</td><td class="lb"></td><td class="r num">${money(T.due)}</td><td class="r num">${T.tally}</td><td class="r num">${money(T.tallyAmt)}</td><td class="r num">${T.tally-T.sold}</td></tr></tfoot>
   </table></div>
-  <p class="muted" style="margin:0;font-size:13px">「上週盤點」只有上週點貨剩下、在架上的數量；「上架後庫存」＝上週盤點＋本週上架（架上的總數）；「總庫存」＝之前的庫存＋本週進貨−本週上架（還沒上架的數量，紅色負數代表上架比進貨多，請檢查進貨有沒有漏填）。「未點完」表示有一區還沒填本週盤點。「畫記−售出」為負數代表有人拿了沒畫記（少收）。</p>`;
+  <p class="muted" style="margin:0;font-size:13px">「上週盤點」只有上週點貨剩下、在架上的數量；「上架後庫存」＝上週盤點＋本週上架（架上的總數）；「總庫存」＝本週進貨＋上週盤點＋本週上架。「未點完」表示有一區還沒填本週盤點。「畫記−售出」為負數代表有人拿了沒畫記（少收）。</p>`;
   h+=addProductForm();
   return h;
 }
