@@ -10,8 +10,8 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta name="apple-mobile-web-app-title" content="點心帳本">
-<title>點心部帳本</title>
+<meta name="apple-mobile-web-app-title" content="點心室">
+<title>點心室</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=IBM+Plex+Mono:wght@500;600&display=swap">
 <style>
@@ -191,12 +191,12 @@ html,body{margin:0}
 </style>
 </head>
 <body>
-<div id="gate"><div class="gate-card"><h1>點心部帳本</h1><p class="g-muted">正在連線…</p></div></div>
+<div id="gate"><div class="gate-card"><h1>點心室</h1><p class="g-muted">正在連線…</p></div></div>
 
 <header class="top">
   <div class="wrap">
     <div class="row1">
-      <div class="brand">點心部帳本<small id="brandLoc">七樓・地下室</small></div>
+      <div class="brand">點心室<small id="brandLoc">七樓・地下室</small></div>
       <div class="gradesw" role="group" aria-label="選擇年級">
         <button data-grade="1">一年級<small>七樓・地下室</small></button>
         <button data-grade="2">二年級<small>六樓</small></button>
@@ -384,7 +384,7 @@ async function exportMove(){
   if(!S.isAdmin)return;
   if(!S.dl){toast("這個檢視無法下載檔案");return}
   const d=buildMoveData();
-  try{await S.dl.save({filename:`點心部帳本搬家檔_${ymd(new Date())}.json`,data:JSON.stringify(d)});toast(`已匯出：${Object.keys(d.products).length} 個品項、${Object.keys(d.students).length} 位學員、${Object.keys(d.weeks).length} 週`)}catch(e){if(e&&e.code!=="declined")toast("下載失敗："+(e.code||""))}
+  try{await S.dl.save({filename:`點心室搬家檔_${ymd(new Date())}.json`,data:JSON.stringify(d)});toast(`已匯出：${Object.keys(d.products).length} 個品項、${Object.keys(d.students).length} 位學員、${Object.keys(d.weeks).length} 週`)}catch(e){if(e&&e.code!=="declined")toast("下載失敗："+(e.code||""))}
 }
 function buildBackupSheets(){
   const P=S.products, W=(S.allWeeks||[]).filter(w=>w.key).slice().sort((a,b)=>a.key.localeCompare(b.key));
@@ -422,7 +422,7 @@ async function backupAll(){
   const sh=buildBackupSheets();const wb=XLSX.utils.book_new();
   for(const name of Object.keys(sh)){const ws=XLSX.utils.aoa_to_sheet(sh[name]);ws["!cols"]=sh[name][0].map(h=>({wch:Math.max(8,String(h).length*2+2)}));XLSX.utils.book_append_sheet(wb,ws,name)}
   const buf=XLSX.write(wb,{bookType:"xlsx",type:"array"});
-  try{await S.dl.save({filename:`點心部帳本備份_${ymd(new Date())}.xlsx`,data:new Uint8Array(buf)});toast("備份已下載")}catch(e){if(e&&e.code!=="declined")toast("下載失敗："+(e.code||""))}
+  try{await S.dl.save({filename:`點心室備份_${ymd(new Date())}.xlsx`,data:new Uint8Array(buf)});toast("備份已下載")}catch(e){if(e&&e.code!=="declined")toast("下載失敗："+(e.code||""))}
 }
 function applyGrade(){document.getElementById("semBtn").hidden=!S.isAdmin;document.getElementById("backupBtn").hidden=!S.isAdmin;document.getElementById("moveBtn").hidden=!S.isAdmin;document.querySelectorAll("#tabs a").forEach(a=>{const href=a.getAttribute("href");a.hidden=S.previewStudent||((href==="#access"||href==="#finance")&&!S.isAdmin)||(!S.isAdmin&&!S.lockGrade)||(S.grade==="all"&&href!=="#finance"&&href!=="#access")});
   document.querySelectorAll(".gradesw [data-grade]").forEach(b=>{b.hidden=S.previewStudent||(!S.isAdmin&&b.dataset.grade!==S.lockGrade)});
@@ -840,7 +840,7 @@ document.addEventListener("click",async e=>{const a=e.target.closest&&e.target.c
 async function importMove(f){
   if(!S.isAdmin||!S.db||!window.FB)return;
   let d;try{d=JSON.parse(await f.text())}catch(e){toast("檔案讀不出來，請確認是「搬家檔」.json");return}
-  if(!d||d.app!=="snack-ledger"){toast("這不是點心部帳本的搬家檔");return}
+  if(!d||d.app!=="snack-ledger"){toast("這不是點心室的搬家檔");return}
   const P=Object.entries(d.products||{}),St=Object.entries(d.students||{}),W=Object.entries(d.weeks||{});
   if(!confirm(`要匯入 ${P.length} 個品項、${St.length} 位學員、${W.length} 週的紀錄嗎？相同的資料會被覆蓋。`))return;
   const fs=window.FB.fs;const ops=[];
