@@ -46,6 +46,8 @@
     if (/^[a-z0-9._-]+$/.test(t)) return t + "@" + SID_DOMAIN;
     return "x" + Array.from(new TextEncoder().encode(t)).map(b => b.toString(16).padStart(2, "0")).join("") + "@" + SID_DOMAIN;
   }
+  const MGR_DOMAIN = "manager.dessert-c5d5b.web.app";
+  let mgrBusy = false;
   const sidPass = (sid, name) => "snack:" + String(sid).trim().toLowerCase() + ":" + normName(name);
   let pendingCode = "", pendingSid = "", pendingKey = "", justCreated = false, nextLoginMsg = "";
   async function rosterKey(sid, name) {
@@ -63,7 +65,13 @@
         <button class="btn pri g-big" type="submit">登入</button>
       </form>
       <p id="g-msg" class="g-msg"></p>
-      <details class="g-owner"><summary class="g-small" style="cursor:pointer">負責人／用 Email 或 Google 登入</summary>
+      <details class="g-owner" id="g-mgrbox"><summary style="cursor:pointer;font-weight:700">管理者登入</summary>
+      <form id="g-mform" class="g-form" style="margin-top:10px">
+        <input id="g-mname" placeholder="你的名字" autocomplete="name" required>
+        <input id="g-mcode" type="password" placeholder="管理者驗證碼" autocomplete="off" autocapitalize="off" required>
+        <button class="btn pri g-big" type="submit">以管理者登入</button>
+      </form></details>
+      <details class="g-owner"><summary class="g-small" style="cursor:pointer">其他登入方式（Email／Google）</summary>
       <div class="g-form" style="margin-top:10px">
       ${iosApp ? `<p class="g-small">iPhone 主畫面 App 不能用 Google 登入，請用 Email ＋ 密碼。</p>` : `<button class="btn g-big" id="g-google" type="button">用 Google 帳號登入</button>`}
       <form id="g-form" class="g-form">
@@ -89,6 +97,29 @@
         handleUser(auth.currentUser, true);
       } catch (e) {
         msg(e && e.code === "auth/email-already-in-use" ? "這個學號已經登入過，但名字和上次輸入的不一樣。請輸入和第一次一樣的名字。" : errText(e));
+      }
+    };
+    document.getElementById("g-mform").onsubmit = async ev => {
+      ev.preventDefault();
+      const name = document.getElementById("g-mname").value.trim(), code = document.getElementById("g-mcode").value.trim();
+      nextLoginMsg = "";
+      if (!name || !code) { msg("請填名字和管理者驗證碼。"); return; }
+      msg("確認中…", true);
+      mgrBusy = true;
+      const rnd = n => Array.from(crypto.getRandomValues(new Uint8Array(n))).map(b => b.toString(16).padStart(2, "0")).join("");
+      let cred = null;
+      try {
+        cred = await auth.createUserWithEmailAndPassword("m" + rnd(8) + "@" + MGR_DOMAIN, rnd(16));
+        await cred.user.updateProfile({ displayName: name });
+        await fs.doc("managers/" + cred.user.uid).set({ code, name, at: new Date().toISOString() });
+        mgrBusy = false;
+        handleUser(auth.currentUser, true);
+      } catch (e) {
+        mgrBusy = false;
+        const denied = e && e.code === "permission-denied";
+        try { if (cred) await cred.user.delete(); } catch (x) { try { await auth.signOut(); } catch (y) { } }
+        nextLoginMsg = denied ? "管理者驗證碼不對，請再確認一次。" : errText(e);
+        showLogin(); const box = document.getElementById("g-mgrbox"); if (box) box.open = true;
       }
     };
     const em = () => document.getElementById("g-email").value.trim(), pw = () => document.getElementById("g-pass").value;
@@ -164,7 +195,7 @@
 
   let busy = false, checkedUid = "";
   async function handleUser(u, force) {
-    if (started || busy) return;
+    if (started || busy || mgrBusy) return;
     if (!force && checkedUid === u.uid) return;   // 同一個帳號已經檢查過，不要重畫畫面
     // 剛用學號建立的帳號：等名字存好（updateProfile）後再繼續
     if (!force && (u.email || "").endsWith("@" + SID_DOMAIN) && !u.displayName) return;
@@ -183,6 +214,8 @@
       else { try { owner = localStorage.getItem("owner:" + u.uid) === "1"; } catch (x) { } }
     }
     if (owner) { start(u); return; }
+    // 管理者帳號但沒有權限（驗證碼沒通過或被移除）：登出
+    if ((u.email || "").endsWith("@" + MGR_DOMAIN)) { nextLoginMsg = "這個管理者登入已失效，請重新輸入管理者驗證碼。"; checkedUid = ""; try { await auth.signOut(); } catch (e) { } return; }
     // 自己用 Email 建立、還沒驗證的帳號：先驗證（負責人幫忙設定密碼的帳號不用）
     if ((u.providerData || []).some(p => p && p.providerId === "password") && !(u.email || "").endsWith("@" + SID_DOMAIN) && !u.emailVerified) { showVerify(u); return; }
     let member = false;
@@ -286,7 +319,7 @@
     const box = document.querySelector(".weekbox");
     if (box && !document.getElementById("logoutBtn")) {
       const b = document.createElement("button"); b.className = "btn sm ghost"; b.id = "logoutBtn"; b.textContent = "登出";
-      b.title = nameOf(u) + ((u.email || "").endsWith("@" + SID_DOMAIN) ? "" : u.email ? "（" + u.email + "）" : "");
+      b.title = nameOf(u) + ((u.email || "").endsWith("@" + SID_DOMAIN) ? "" : (u.email || "").endsWith("@" + MGR_DOMAIN) ? "（管理者）" : u.email ? "（" + u.email + "）" : "");
       b.onclick = () => { if (confirm("要登出 " + b.title + " 嗎？")) auth.signOut(); };
       box.appendChild(b);
     }
