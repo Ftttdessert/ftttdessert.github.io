@@ -172,7 +172,8 @@ tr.totrow td{font-weight:900;background:var(--bg)}
 .printprev table{font-size:12px;color:#000}
 .printprev th,.printprev td{border:1px solid #444;padding:4px 6px;background:#fff;color:#000}
 .printprev th{font-size:11px;white-space:normal;text-align:center;vertical-align:bottom}
-.printprev td.blank{min-width:52px;height:30px}
+.printprev td.blank{min-width:52px;height:36px}
+.printprev .c-item{min-width:110px}
 .printprev .ph{display:flex;justify-content:space-between;font-weight:700;margin-bottom:6px;font-size:14px}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(20px + env(safe-area-inset-bottom,0px));background:var(--ink);color:var(--bg);padding:8px 16px;border-radius:99px;font-size:13px;z-index:30}
 @media (max-width:600px){.weekbox{margin-left:0;width:100%;justify-content:space-between}.weekbox .lbl{min-width:0}}
@@ -611,6 +612,8 @@ function viewWeekly(){
   let h=`<div class="sechead"><h2>每週登記表 <span class="tag off">${GRADE_NAME[S.grade]}</span></h2><p>點心小幫手對照紙本：點學員名字，把他畫記的每一樣輸入數量即可，金額會自動算好。</p></div>`;
   h+=`<div class="subtabs" role="group">${[["entry","點名字輸入"],["grid","表格輸入"],["bill","收費總表"],["print","列印空白表"],["roster","名單管理"]].map(([k,l])=>`<button data-sub="${k}" aria-pressed="${S.weeklySub===k}">${l}</button>`).join("")}</div>`;
   h+=sampleBanner();
+  if(S.weeklySub!=="bill"&&S.weeklySub!=="roster"){const paid=(S.week&&S.week.paid)||{};const un=gradeStudents().filter(st=>!paid[st.id]&&studentTotal(st.id).sum>0);
+    h+=`<div class="panel form-inline"><b>還沒繳費：${un.length} 人${un.length?"・"+money(un.reduce((a,st)=>a+studentTotal(st.id).sum,0)):""}</b>${un.length?`<button class="btn sm pri" data-act="copyUnpaid" data-g="all" data-mode="amt">複製未繳費名單（含金額）</button><button class="btn sm" data-act="copyUnpaid" data-g="all" data-mode="names">只複製名字</button>`:`<span class="muted" style="font-size:13px">本週都繳清了（或還沒有畫記）</span>`}</div>`}
   if(S.weeklySub==="entry") h+=weeklyEntry();
   else if(S.weeklySub==="grid") h+=weeklyGrid();
   else if(S.weeklySub==="bill") h+=weeklyBill();
@@ -713,11 +716,11 @@ function printableHTML(groupSel){
     parts.forEach((cs,pi)=>{
       pages+=`<section class="page"><div class="ph"><span>${GRADE_NAME[gr]}　${esc(S.config.groups[gi-1]||"")}　點心登記表${parts.length>1?`（${pi+1}/${parts.length}）`:""}</span><span>週次：${esc(weekLabel(S.weekKey))}</span></div>
       <table><thead>
-      <tr><th rowspan="2" style="width:110px">品項</th><th rowspan="2" style="width:44px">單價</th>${cs.map(st=>`<th>${st?esc(st.sid||""):"學號"}</th>`).join("")}</tr>
+      <tr><th rowspan="2" class="c-item">品項</th><th rowspan="2" class="c-price">單價</th>${cs.map(st=>`<th style="white-space:nowrap;font-size:11px;letter-spacing:-.2px">${st?esc(st.sid||""):"學號"}</th>`).join("")}</tr>
       <tr>${cs.map(st=>{if(!st)return `<th>姓名</th>`;const n=String(st.name||"").trim(),L=[...n].length;return `<th style="white-space:nowrap${L>=5?";font-size:8px":L===4?";font-size:10px":""}">${esc(n)}</th>`}).join("")}</tr></thead><tbody>
-      ${ps.map(p=>`<tr><td>${esc(p.name)}</td><td style="text-align:right">${money(weekPrice(p))}${p.onSpecial?"特":""}</td>${cs.map(()=>`<td class="blank"></td>`).join("")}</tr>`).join("")}
+      ${ps.map(p=>{const nm=String(p.name||"")+(p.onSpecial?" ＊":"");const L=[...nm].length;return `<tr><td class="c-item" style="white-space:normal;word-break:break-all;line-height:1.2${L>10?";font-size:11px":L>7?";font-size:12px":""}">${esc(nm)}</td><td style="text-align:right">${money(weekPrice(p))}</td>${cs.map(()=>`<td class="blank"></td>`).join("")}</tr>`}).join("")}
       <tr><td><b>小計</b></td><td></td>${cs.map(()=>`<td class="blank"></td>`).join("")}</tr>
-      </tbody></table><p class="foot">請在自己名字那一欄、品項那一格用「正」字畫記，每拿一個畫一筆。新學員請寫在空白欄。</p></section>`;
+      </tbody></table><p class="foot">請在自己名字那一欄、品項那一格用「正」字畫記，每拿一個畫一筆。新學員請寫在空白欄。${ps.some(p=>p.onSpecial)?"　＊為特價品項":""}</p></section>`;
     });
   }
   return pages;
@@ -983,7 +986,7 @@ function viewFinance(){
             <tr><td>應收（依登記表，${fs.people} 人）</td><td class="r num">${money(fs.due)}</td></tr>
             <tr><td>已打勾收款</td><td class="r num">${money(fs.got)}</td></tr>
             <tr><td>本週實際收入</td><td class="r"><input class="cell" style="width:7em" type="number" inputmode="numeric" id="fin-inc-${g}" data-fininc="${g}" value="${finOf(S.week,g).income??""}" placeholder="${fs.got}"></td></tr>
-            <tr><td>未收</td><td class="r num ${fs.due-fs.income>0?"diff-bad":""}">${money(Math.max(0,fs.due-fs.income))}</td></tr>
+            <tr><td>未收${S.grade!=="all"&&fs.due-fs.got>0?` <button class="btn sm" data-act="copyUnpaid" data-g="all" data-mode="amt">複製未繳費名單</button>`:""}</td><td class="r num ${fs.due-fs.income>0?"diff-bad":""}">${money(Math.max(0,fs.due-fs.income))}</td></tr>
             <tr><td>奉獻款</td><td class="r"><input class="cell" style="width:7em" type="number" inputmode="numeric" id="fin-off-${g}" data-finoff="${g}" value="${finOf(S.week,g).offering??""}" placeholder="0"></td></tr>
           </tbody></table>
           <div class="netbox ${fs.net<0?"neg":""}"><span>本週結餘（收入＋奉獻 − 支出）</span><b class="num">${fs.net<0?"-":""}${money(Math.abs(fs.net))}</b></div>
@@ -1195,9 +1198,9 @@ async function downloadPrintPdf(){
   if(!S.dl){toast("這個檢視無法下載檔案");return}
   toast("正在產生 PDF，請稍等…");
   try{await loadScriptOnce("https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js");await loadScriptOnce("https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js")}catch(e){toast("PDF 元件載入失敗，請確認網路後再試");return}
-  const W=1587,H=1123,n=activeProducts().length;const rowH=Math.max(22,Math.min(52,Math.floor((H-60-110-30)/(n+1))));
+  const W=1587,H=1123,n=activeProducts().length;const rowH=Math.max(26,Math.min(80,Math.floor((H-60-100-30)/(n+1))));
   const box=document.createElement("div");box.style.cssText=`position:fixed;left:-20000px;top:0;width:${W}px;background:#fff;color:#000;font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif`;
-  box.innerHTML=`<style>.ph{display:flex;justify-content:space-between;font-weight:700;font-size:18px;margin-bottom:8px}table{border-collapse:collapse;width:100%;table-layout:fixed;font-size:14px}th,td{border:1px solid #333;padding:2px 4px;overflow:hidden}th{font-size:13px;text-align:center;vertical-align:bottom;line-height:1.25}th:first-child{width:130px}th:nth-child(2){width:52px}.foot{font-size:12px;color:#444;margin:6px 0 0}tbody td{height:${rowH}px}</style>`+printableHTML(S.printGroup);
+  box.innerHTML=`<style>.ph{display:flex;justify-content:space-between;font-weight:700;font-size:18px;margin-bottom:8px}table{border-collapse:collapse;width:100%;table-layout:fixed;font-size:14px}th,td{border:1px solid #333;padding:2px 4px;overflow:hidden}th{font-size:13px;text-align:center;vertical-align:bottom;line-height:1.25}.c-item{width:200px}.c-price{width:56px}.foot{font-size:12px;color:#444;margin:6px 0 0}tbody td{height:${rowH}px}</style>`+printableHTML(S.printGroup);
   document.body.appendChild(box);
   try{const pages=[...box.querySelectorAll(".page")];if(!pages.length){toast("沒有可以輸出的名單");return}
     const pdf=new window.jspdf.jsPDF({orientation:"landscape",unit:"mm",format:"a3"});
@@ -1216,8 +1219,8 @@ async function downloadPrint(){
   .page{page-break-after:always} .page:last-child{page-break-after:auto}
   .ph{display:flex;justify-content:space-between;font-weight:700;font-size:16px;margin-bottom:6px}
   table{border-collapse:collapse;width:100%;table-layout:fixed;font-size:13px} th,td{border:1px solid #333;padding:2px 4px;overflow:hidden}
-  th{font-size:12px;text-align:center;vertical-align:bottom;line-height:1.25} th:first-child{width:34mm} th:nth-child(2){width:14mm}
-  tbody td{height:${Math.max(6,Math.min(14,240/(activeProducts().length+1))).toFixed(1)}mm} .foot{font-size:11px;color:#444;margin:4px 0 0}
+  th{font-size:12px;text-align:center;vertical-align:bottom;line-height:1.25} .c-item{width:48mm} .c-price{width:14mm}
+  tbody td{height:${Math.max(7,Math.min(20,235/(activeProducts().length+1))).toFixed(1)}mm} .foot{font-size:11px;color:#444;margin:4px 0 0}
   </style></head><body>${printableHTML(S.printGroup)}</body></html>`;
   try{await S.dl.save({filename:`點心登記表_${S.weekKey}.html`,data:html});toast("已下載")}catch(e){if(e&&e.code!=="declined")toast("下載失敗："+(e.code||""))}
 }
