@@ -67,7 +67,7 @@
       <p id="g-msg" class="g-msg"></p>
       <details class="g-owner" id="g-mgrbox"><summary style="cursor:pointer;font-weight:700">管理者登入</summary>
       <form id="g-mform" class="g-form" style="margin-top:10px">
-        <input id="g-mname" placeholder="你的名字" autocomplete="name" required>
+        <input id="g-mname" placeholder="管理者名稱" autocomplete="username" autocapitalize="off" required>
         <input id="g-mcode" type="password" placeholder="管理者驗證碼" autocomplete="off" autocapitalize="off" required>
         <button class="btn pri g-big" type="submit">以管理者登入</button>
       </form></details>
@@ -103,7 +103,7 @@
       ev.preventDefault();
       const name = document.getElementById("g-mname").value.trim(), code = document.getElementById("g-mcode").value.trim();
       nextLoginMsg = "";
-      if (!name || !code) { msg("請填名字和管理者驗證碼。"); return; }
+      if (!name || !code) { msg("請填管理者名稱和驗證碼。"); return; }
       msg("確認中…", true);
       mgrBusy = true;
       const rnd = n => Array.from(crypto.getRandomValues(new Uint8Array(n))).map(b => b.toString(16).padStart(2, "0")).join("");
@@ -118,7 +118,7 @@
         mgrBusy = false;
         const denied = e && e.code === "permission-denied";
         try { if (cred) await cred.user.delete(); } catch (x) { try { await auth.signOut(); } catch (y) { } }
-        nextLoginMsg = denied ? "管理者驗證碼不對，請再確認一次。" : errText(e);
+        nextLoginMsg = denied ? "管理者名稱或驗證碼不對，請再確認一次。" : errText(e);
         showLogin(); const box = document.getElementById("g-mgrbox"); if (box) box.open = true;
       }
     };
