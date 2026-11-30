@@ -1142,7 +1142,7 @@ function parseRosterWorkbook(wb){
     let cur=multi&&!curGrade?(parseGroupVal(sn)||(si<6?si+1:null)):null;
     rows.forEach((r,i)=>{if(i<=hdr)return;const filled=r.filter(Boolean);if(!filled.length)return;
       if(filled.length===1&&/年級/.test(filled[0])&&!/組/.test(filled[0])){const gg=parseGrade(filled[0]);if(gg){curGrade=gg;return}}
-      if(filled.length===1&&/組/.test(filled[0])){const g=parseGroupVal(filled[0].replace(/[一二]年級/,""));if(g){cur=g;const gg=parseGrade(filled[0]);if(gg)curGrade=gg;return}}
+      if(filled.length===1&&/組/.test(filled[0])){const g=parseGroupVal(filled[0].replace(/[一二12]\s*年級/,""));if(g){cur=g;const ym=filled[0].match(/[一二12]\s*年級/);const gg=ym?parseGrade(ym[0]):null;if(gg)curGrade=gg;return}}
       const name=cellStr(r[col.name]);if(!name||/^(姓名|名字)$/.test(name))return;
       let g=col.group!=null?parseGroupVal(r[col.group]):null;if(!g)g=cur;
       const rec={name,sid:col.sid!=null?cellStr(r[col.sid]):"",gender:col.gender!=null?parseGender(r[col.gender]):null,group:g,grade:(col.grade!=null?parseGrade(r[col.grade]):null)||curGrade,where:`${sn} 第 ${i+1} 列`};
