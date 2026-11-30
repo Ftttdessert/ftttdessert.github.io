@@ -589,6 +589,7 @@ function render(){
   if(focusId){const el=document.getElementById(focusId);if(el){if(gridVal!=null)el.value=gridVal;el.focus();if(gridVal!=null&&el.select)el.select()}}
   window.scrollTo(0,keepScroll);
   if(S.openStudent) renderDrawer();
+  if(S.tab==="access"&&S.accQ&&document.getElementById("accHits"))runSearch(S.accQ.trim());
   maybeGuide();
 }
 
@@ -973,6 +974,10 @@ function viewAccess(){
   let h=`<div class="sechead"><h2>權限設定</h2><p>服事者只看得到自己年級，看不到財務報表。服事者的權限跟著學期走：<b>新學期一開始，上學期的服事者會自動失效</b>，繼續服事的人按「續用」就好。</p></div>`;
   h+=cur?`<div class="notice" style="background:var(--accent-soft)">目前學期：<b>${esc(cur.name)}</b>（${esc(cur.start)}～${esc(cur.end)}）。現在開通的服事者，到下學期開始時自動失效。</div>`
     :`<div class="notice">還沒有設定「目前學期」，所以開通的服事者不會自動失效。請按上方「學期設定」加入本學期的期初、期末日期。</div>`;
+  h+=`<div class="panel" style="display:flex;flex-direction:column;gap:8px;border-color:var(--accent)"><h3>🔍 搜尋名字，直接指定點心服事者</h3>
+    <p class="muted" style="margin:0;font-size:13px">輸入名字或學號（打一部分也可以），從學員名單找到人後按「設為一年級／二年級服事者」就完成了，對方不用申請，用學號＋名字登入就有權限。</p>
+    <input id="accSearch" placeholder="輸入名字或學號" autocomplete="off" style="font-size:16px" value="${esc(S.accQ||"")}">
+    <div id="accHits" class="muted" style="font-size:13px">輸入後會列出符合的人。</div></div>`;
   const reqs=S.requests;
   h+=`<div class="panel" style="display:flex;flex-direction:column;gap:8px"><h3>① 待核准的申請（${reqs.length}）</h3>`+
     (reqs.length?`<div class="tablebox"><table><tbody>${reqs.map(r=>`<tr><td><b>${esc(nameOf(r.id))}</b></td><td>申請 <span class="tag ${r.grade==="2"?"sis":"bro"}">${esc(GRADE_NAME[r.grade]||"")}</span></td><td style="text-align:right"><button class="btn sm pri" data-act="approveReq" data-id="${esc(r.id)}" data-g="${esc(r.grade)}">核准</button> <button class="btn sm ghost danger" data-act="rejectReq" data-id="${esc(r.id)}">拒絕</button></td></tr>`).join("")}</tbody></table></div>${reqs.length>1?`<div><button class="btn sm" data-act="approveAll">全部核准</button></div>`:""}`
@@ -990,9 +995,6 @@ function viewAccess(){
     <p class="muted" style="margin:0;font-size:13px">他們現在打開頁面只會看到學員查詢。繼續服事的按「續用」；不再服事的可以不用管，或按「全部清除」整理名單。</p>
     <div class="tablebox"><table><tbody>${old.map(id=>helperRow(id,true)).join("")}</tbody></table></div>
     <div class="form-inline">${S.confirmClear?`<span>確定要清除這 ${old.length} 位嗎？</span><button class="btn sm danger" data-act="clearOldYes">確定清除</button><button class="btn sm" data-act="clearOldNo">取消</button>`:`<button class="btn sm pri" data-act="renewAll">全部續用</button><button class="btn sm ghost danger" data-act="clearOld">全部清除</button>`}</div></div>`;
-  h+=`<div class="panel" style="display:flex;flex-direction:column;gap:8px"><h3>直接搜尋開通</h3>
-    <input id="accSearch" placeholder="輸入姓名或 email 搜尋（對方要先登入過一次）" autocomplete="off">
-    <div id="accHits" class="muted" style="font-size:13px">輸入後會列出符合的人。</div></div>`;
   const myEm=myEmail(), OL=ownerEmails();
   h+=`<div class="panel" style="display:flex;flex-direction:column;gap:8px"><h3>負責人信箱</h3>
     <p class="muted" style="margin:0;font-size:13px">負責人可以看財務報表、管理權限和學期。要換人：先「新增負責人」，請對方用那個信箱按「用 Google 帳號登入」，確認可以用之後，再把舊的移除。</p>
@@ -1070,18 +1072,37 @@ document.addEventListener("click",async e=>{const a=e.target.closest&&e.target.c
     try{await S.db.doc("access/helpers").set({map:S.access||{},keys});toast(act==="rkRemove"?"已移除":"已續用")}catch(err){handleWriteErr(err)}}});
 async function setRosterHelpers(ids,g){if(!S.isAdmin||typeof rosterKey!=="function")return;const keys=Object.assign({},S.accessKeys||{});let n=0;
   for(const id of ids){const st=S.students.find(s=>s.id===id);if(!st||!st.sid||!st.name)continue;const k=await rosterKey(st.sid,st.name);if(g)keys[k]=Object.assign(grantEntry(g),{sid:st.sid,name:st.name});else delete keys[k];n++}
-  try{await S.db.doc("access/helpers").set({map:S.access||{},keys});S.picked.clear();toast(g?`已把 ${n} 位設為${GRADE_NAME[g]}服事者`:`已取消 ${n} 位的服事者`);render()}catch(err){handleWriteErr(err)}}
+  try{await S.db.doc("access/helpers").set({map:S.access||{},keys});S.accessKeys=keys;if(S.picked)S.picked.clear();toast(g?`已把 ${n} 位設為${GRADE_NAME[g]}服事者`:`已取消 ${n} 位的服事者`);render()}catch(err){handleWriteErr(err)}}
 async function saveAccess(map){try{await S.db.doc("access/helpers").set({map,keys:S.accessKeys||{}});toast("權限已更新")}catch(e){handleWriteErr(e)}}
 async function runSearch(q){
-  const box=document.getElementById("accHits");if(!box||!S.user)return;
-  let hits=[];try{hits=await S.user.search(q)}catch(e){}
-  if(!document.getElementById("accHits"))return;
-  box.innerHTML="";
-  if(!hits.length){box.textContent=q?"找不到符合的人。對方要先用自己的帳號登入過這個網頁一次才搜尋得到；也可以請對方在首頁按「我是點心服事者」申請。":"輸入後會列出符合的人。";return}
-  for(const p of hits){S.names[p.id]=p.name;const row=document.createElement("div");row.className="form-inline";row.style.padding="4px 0";
-    const nm=document.createElement("b");nm.textContent=p.name+(p.isMe?"（你）":"");row.appendChild(nm);
-    for(const [g,gl] of GR){const b=document.createElement("button");b.className="btn sm";b.textContent="設為"+gl;b.dataset.act="grantAcc";b.dataset.id=p.id;b.dataset.g=g;row.appendChild(b)}
-    box.appendChild(row)}
+  const box=document.getElementById("accHits");if(!box)return;
+  const nq=String(q||"").replace(/\s+/g,"").toLowerCase();
+  box.innerHTML="";box.dataset.accq=nq;
+  if(!nq){box.textContent="輸入後會列出符合的人。";return}
+  // 1. 學員名單（不用先登入過）
+  const R=S.students.filter(st=>String(st.name||"").replace(/\s+/g,"").toLowerCase().includes(nq)||String(st.sid||"").toLowerCase().includes(nq))
+    .sort((a,b)=>gradeOf(a).localeCompare(gradeOf(b))||String(a.sid||"").localeCompare(String(b.sid||""))).slice(0,30);
+  if(window.FB&&R.length){const hd=document.createElement("div");hd.style.cssText="font-weight:700;color:var(--ink);margin-top:4px";hd.textContent=`學員名單裡找到 ${R.length} 位`;box.appendChild(hd);
+    const KS=await Promise.all(R.map(st=>st.sid&&st.name?rosterKey(st.sid,st.name):null));if(!document.getElementById("accHits")||box.dataset.accq!==nq)return;
+    R.forEach((st,ix)=>{const k=KS[ix],cur=k&&S.accessKeys?S.accessKeys[k]:null,on=cur&&accValid(cur);
+      const row=document.createElement("div");row.className="form-inline";row.style.cssText="padding:6px 0;border-top:1px solid var(--line)";
+      const nm=document.createElement("b");nm.textContent=st.name||"";row.appendChild(nm);
+      const meta=document.createElement("span");meta.className="muted num";meta.textContent=(st.sid||"")+"・"+(GRADE_NAME[gradeOf(st)]||"");row.appendChild(meta);
+      if(on){const t=document.createElement("span");t.className="tag "+(cur.grade==="2"?"sis":"bro");t.textContent="目前是"+GRADE_NAME[cur.grade]+"服事者";row.appendChild(t)}
+      for(const [g,gl] of GR){if(on&&cur.grade===g)continue;const b=document.createElement("button");b.className="btn sm"+(g===gradeOf(st)?" pri":"");b.textContent="設為"+gl+"服事者";b.dataset.act="stuHelper";b.dataset.id=st.id;b.dataset.g=g;row.appendChild(b)}
+      if(on){const b=document.createElement("button");b.className="btn sm ghost danger";b.textContent="取消服事者";b.dataset.act="stuHelper";b.dataset.id=st.id;b.dataset.g="";row.appendChild(b)}
+      box.appendChild(row)})}
+  // 2. 已登入過的帳號
+  let hits=[];try{if(S.user)hits=await S.user.search(q)}catch(e){}
+  if(!document.getElementById("accHits")||box.dataset.accq!==nq)return;
+  const names=new Set(R.map(st=>String(st.name||"").replace(/\s+/g,"")));
+  hits=hits.filter(p=>!names.has(String(p.name||"").replace(/（.*$/,"").replace(/\s+/g,"")));
+  if(hits.length){const hd=document.createElement("div");hd.style.cssText="font-weight:700;color:var(--ink);margin-top:8px";hd.textContent="其他登入過的帳號";box.appendChild(hd);
+    for(const p of hits){S.names[p.id]=p.name;const row=document.createElement("div");row.className="form-inline";row.style.padding="4px 0";
+      const nm=document.createElement("b");nm.textContent=p.name+(p.isMe?"（你）":"");row.appendChild(nm);
+      for(const [g,gl] of GR){const b=document.createElement("button");b.className="btn sm";b.textContent="設為"+gl;b.dataset.act="grantAcc";b.dataset.id=p.id;b.dataset.g=g;row.appendChild(b)}
+      box.appendChild(row)}}
+  if(!box.childNodes.length)box.textContent="找不到「"+q+"」。請確認名字或學號有沒有打錯，或先到「每週登記表 → 名單管理」把他加進名單。";
 }
 
 /* ===== 財務報表 ===== */
@@ -1227,6 +1248,7 @@ document.addEventListener("click",async e=>{
   else if(act==="reqGrade"){if(!S.db||!S.me){toast("無法辨識身分，請先登入");return}try{await S.db.doc("requests/"+S.me).set({grade:a.dataset.g,at:new Date().toISOString()});toast("已送出申請")}catch(err){handleWriteErr(err)}}
   else if(act==="approveReq"){const m=Object.assign({},S.access,{[a.dataset.id]:grantEntry(a.dataset.g)});await saveAccess(m);try{await S.db.doc("requests/"+a.dataset.id).delete()}catch(err){}}
   else if(act==="rejectReq"){try{await S.db.doc("requests/"+a.dataset.id).delete();toast("已拒絕")}catch(err){handleWriteErr(err)}}
+  else if(act==="stuHelper"){const st=S.students.find(x=>x.id===a.dataset.id);await setRosterHelpers([a.dataset.id],a.dataset.g||null);if(st)toast(a.dataset.g?`已把 ${st.name} 設為${GRADE_NAME[a.dataset.g]}服事者`:`已取消 ${st.name} 的服事者`);if(S.accQ)runSearch(S.accQ.trim())}
   else if(act==="grantAcc"){const si=document.getElementById("accSearch");if(si){si.value="";si.blur()}const m=Object.assign({},S.access,{[a.dataset.id]:grantEntry(a.dataset.g)});await saveAccess(m)}
   else if(act==="approveAll"){const m=Object.assign({},S.access);const R=S.requests.slice();R.forEach(r=>{m[r.id]=grantEntry(r.grade)});await saveAccess(m);for(const r of R){try{await S.db.doc("requests/"+r.id).delete()}catch(err){}}}
   else if(act==="renewAcc"){const m=Object.assign({},S.access,{[a.dataset.id]:grantEntry(S.access[a.dataset.id].grade)});await saveAccess(m)}
@@ -1243,7 +1265,7 @@ document.addEventListener("click",async e=>{
   else if(act==="downloadPdf")downloadPrintPdf();
 });
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&S.openStudent)closeDrawer()});
-document.addEventListener("input",e=>{const t=e.target;if(t.dataset.semf){S.semDraft[Number(t.dataset.i)][t.dataset.semf]=t.value;return}if(t.id==="accSearch"){runSearch(t.value.trim());return}if(t.dataset.qin!=null){setQty(t.dataset.qin,t.value)}});
+document.addEventListener("input",e=>{const t=e.target;if(t.dataset.semf){S.semDraft[Number(t.dataset.i)][t.dataset.semf]=t.value;return}if(t.id==="accSearch"){S.accQ=t.value;runSearch(t.value.trim());return}if(t.dataset.qin!=null){setQty(t.dataset.qin,t.value)}});
 document.addEventListener("change",async e=>{
   const t=e.target;
   if(t.id==="printGroup"){S.printGroup=t.value;t.blur();render();return}
