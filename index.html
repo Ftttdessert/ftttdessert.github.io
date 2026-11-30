@@ -862,12 +862,13 @@ document.addEventListener("change",e=>{if(e.target.id==="moveFile"&&e.target.fil
 function myEmail(){return String((window.FB&&window.FB.user&&window.FB.user.email)||"").toLowerCase()}
 function ownerEmails(){return (S.ownerList&&S.ownerList.length)?S.ownerList:(myEmail()?[myEmail()]:[])}
 async function saveOwners(list,newUid){try{const uids=[...new Set([...(S.ownerUids||[]),...(newUid?[newUid]:[])])];await S.db.doc("owners/list").set({emails:list,uids,at:new Date().toISOString()});toast("負責人已更新");return true}catch(err){handleWriteErr(err);return false}}
-document.addEventListener("submit",async e=>{if(e.target.id!=="ownerForm")return;e.preventDefault();const inp=$("#owner-email");const v=(inp.value||"").trim().toLowerCase();if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)){toast("請輸入正確的信箱");return}const L=ownerEmails();if(L.includes(v)){toast("已經是負責人了");return}
-  const pw=($("#owner-pw").value||"");let uid=null;
+document.addEventListener("submit",async e=>{if(e.target.id!=="ownerForm")return;e.preventDefault();const inp=$("#owner-email");const v=(inp.value||"").trim().toLowerCase();if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)){toast("請輸入正確的信箱");return}const L=ownerEmails();const pw=($("#owner-pw").value||"");const already=L.includes(v);
+  if(already&&!pw){toast("已經是負責人了。要幫他設定密碼，請在密碼欄填新密碼再按一次");return}
+  let uid=null;
   if(pw){if(pw.length<6){toast("密碼至少 6 個字");return}
     try{const app2=(firebase.apps||[]).find(a=>a.name==="adder")||firebase.initializeApp(window.FIREBASE_CONFIG,"adder");const c=await app2.auth().createUserWithEmailAndPassword(v,pw);uid=c.user.uid;await app2.auth().signOut()}
-    catch(e){if(e&&e.code==="auth/email-already-in-use")toast("這個信箱已經有帳號，密碼沒有改：請對方用原本的密碼或 Google 登入（忘記密碼可按「忘記密碼」）");else{toast("建立帳號失敗："+((e&&e.code)||""));return}}}
-  inp.value="";$("#owner-pw").value="";inp.blur();if(await saveOwners([...L,v],uid))toast(uid?"已新增負責人 "+v+"，請把密碼告訴對方":"已新增負責人 "+v)});
+    catch(e){if(e&&e.code==="auth/email-already-in-use"){toast("這個信箱已經有登入帳號，沒辦法在這裡改密碼。請對方按「忘記密碼」收信重設，或請 Claude 協助刪除舊帳號後再設定");if(already)return}else{toast("建立帳號失敗："+((e&&e.code)||""));return}}}
+  inp.value="";$("#owner-pw").value="";inp.blur();if(await saveOwners(already?L:[...L,v],uid))toast(uid?(already?"已幫 "+v+" 設定密碼，請把密碼告訴對方":"已新增負責人 "+v+"，請把密碼告訴對方"):"已新增負責人 "+v)});
 document.addEventListener("click",async e=>{const a=e.target.closest&&e.target.closest("[data-act]");if(!a)return;const act=a.dataset.act;
   if(act==="rmOwner"){S.confirmOwner=a.dataset.email;render()}
   else if(act==="rmOwnerNo"){S.confirmOwner=null;render()}
