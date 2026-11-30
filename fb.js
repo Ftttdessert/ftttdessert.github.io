@@ -256,7 +256,7 @@
       return out;
     }
   };
-  const TYPES = { xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", csv: "text/csv;charset=utf-8", html: "text/html;charset=utf-8", json: "application/json" };
+  const TYPES = { xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", csv: "text/csv;charset=utf-8", html: "text/html;charset=utf-8", json: "application/json", pdf: "application/pdf" };
   const dlShim = {
     save: async ({ filename, data }) => {
       const ext = String(filename).split(".").pop().toLowerCase();
