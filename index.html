@@ -271,7 +271,11 @@ const S = {
 let unWeek=null;
 
 /* ---------- derived ---------- */
-const activeProducts = () => S.products.filter(p=>p.active!==false).sort((a,b)=>(a.order||0)-(b.order||0)||String(a.name).localeCompare(String(b.name),"zh-Hant"));
+/* 品項順序：照貼上或 Excel 的順序（order），沒有順序的排在後面、照名稱 */
+const ordOf=p=>(typeof p.order==="number"?p.order:1e9);
+const prodCmp=(a,b)=>ordOf(a)-ordOf(b)||String(a.name).localeCompare(String(b.name),"zh-Hant");
+const nextOrder=()=>{const o=S.products.map(p=>p.order).filter(x=>typeof x==="number");return o.length?Math.max(...o)+1:0};
+const activeProducts = () => S.products.filter(p=>p.active!==false).sort(prodCmp);
 const effPrice = p => (p.onSpecial && p.specialPrice!=null && p.specialPrice!=="") ? Number(p.specialPrice) : Number(p.price||0);
 const weekPrice = p => { const w=S.week&&S.week.prices; return (w && w[p.id]!=null) ? Number(w[p.id]) : effPrice(p); };
 const tallies = () => (S.week && S.week.tallies) || {};
@@ -393,7 +397,7 @@ function buildBackupSheets(){
   const gname=st=>st?(S.config.groups[st.group-1]||""):"";
   const floorGrade={"7F":"一年級","B1":"一年級","6F":"二年級"};
   const sh={};
-  sh["品項"]=[["品名","原價","特價中","特價價格","目前售價","有效日期","狀態"],...P.slice().sort((a,b)=>String(a.name).localeCompare(String(b.name),"zh-Hant")).map(p=>[p.name,p.price??"",p.onSpecial?"是":"",p.specialPrice??"",effPrice(p),p.expiry||"",p.active===false?"停售":"販售中"])];
+  sh["品項"]=[["品名","原價","特價中","特價價格","目前售價","有效日期","狀態"],...P.slice().sort(prodCmp).map(p=>[p.name,p.price??"",p.onSpecial?"是":"",p.specialPrice??"",effPrice(p),p.expiry||"",p.active===false?"停售":"販售中"])];
   sh["學員名單"]=[["年級","生活組","學號","姓名","弟兄/姊妹"],...S.students.slice().sort((a,b)=>gradeOf(a).localeCompare(gradeOf(b))||a.group-b.group||String(a.sid||"").localeCompare(String(b.sid||""))).map(st=>[GRADE_NAME[gradeOf(st)],gname(st),st.sid||"",st.name,st.gender||"弟兄"])];
   const stock=[["週次（週一）","年級","樓層","品項","上週盤點（手動填）","本週上架","本週盤點"]];
   const tal=[["週次（週一）","年級","生活組","學號","姓名","弟兄/姊妹","品項","數量","單價","金額","已收款"]];
@@ -469,7 +473,7 @@ function sampleBanner(){
 
 /* ===== 點收貨表 ===== */
 function viewReceive(){
-  const ps=activeProducts().slice().sort((a,b)=>String(a.name).localeCompare(String(b.name),"zh-Hant"));
+  const ps=activeProducts();
   let h=`<div class="sechead"><h2>點收貨表 <span class="tag ${S.grade==="2"?"sis":S.grade==="1"?"bro":"off"}">${GRADE_NAME[S.grade]}</span></h2><p>${S.grade==="2"?"二年級只有六樓。":S.grade==="1"?"一年級有七樓、地下室，分開填，右邊自動合計。":"這裡是一年級（七樓、地下室）＋二年級（六樓）的合計，也可以直接填。"}灰色數字是自動帶入的「上週盤點」（只有上週剩下的，不含本週上架），不用重打；本週有上架就填「本週上架」，「上架後庫存」會自動算出；點完貨填「本週盤點」。售出＝上架後庫存−本週盤點，本週盤點會自動變成下週的上週盤點。</p></div>`;
   h+=sampleBanner();
   const exp=ps.filter(p=>{const d=daysUntil(p.expiry);return d!=null&&d<30});
@@ -520,7 +524,7 @@ function addProductForm(){
   </form>
   <details style="margin-top:10px" open><summary style="cursor:pointer;font-weight:600">一次加入很多品項（Excel 或複製貼上）</summary>
   <div style="display:flex;flex-direction:column;gap:8px;margin-top:8px">
-    <p class="muted" style="font-size:13px;margin:0">每行一個品項：<b>品名、價格、有效日期</b>（日期可省略）。可以直接在 Excel 選這幾欄複製、貼上；或選 Excel 檔（第一列要有「品名」「價格」等欄位名稱）。同名的品項會更新價格和日期，不會重複。</p>
+    <p class="muted" style="font-size:13px;margin:0">每行一個品項：<b>品名、價格、有效日期</b>（日期可省略）。品項會照你貼上（或 Excel 由上到下）的順序排列。可以直接在 Excel 選這幾欄複製、貼上；或選 Excel 檔（第一列要有「品名」「價格」等欄位名稱）。同名的品項會更新價格和日期，不會重複。</p>
     <textarea id="bulkProd" placeholder="乖乖, 20, 2026-12-31&#10;可樂, 25"></textarea>
     <div class="form-inline"><button class="btn pri" data-act="bulkProd">加入品項</button><label class="btn">選擇 Excel 檔<input type="file" id="prodFile" accept=".xlsx,.xls,.csv" hidden></label></div>
   </div></details></div>`;
@@ -528,7 +532,7 @@ function addProductForm(){
 
 /* ===== 品項與特價 ===== */
 function viewSpecial(){
-  const all=S.products.slice().sort((a,b)=>(a.active===false)-(b.active===false)||(a.loc||"").localeCompare(b.loc||"")||String(a.name).localeCompare(String(b.name),"zh-Hant"));
+  const all=S.products.slice().sort((a,b)=>(a.active===false)-(b.active===false)||prodCmp(a,b));
   let h=`<div class="sechead"><h2>品項與特價</h2><p>改價格或開關特價後，會同步更新「目前選取週」的單價；之前的週次維持當時的價格，帳不會亂。停售的品項會從登記表隱藏，但保留歷史紀錄。</p></div>`;
   h+=sampleBanner();
   const onSale=all.filter(p=>p.onSpecial&&p.active!==false);
@@ -1132,16 +1136,17 @@ document.addEventListener("submit",async e=>{
 });
 async function addProduct(d){
   if(!S.db){toast("未連上資料庫");return}
+  if(typeof d.order!=="number")d=Object.assign({order:nextOrder()},d);
   try{const ref=await S.db.collection("products").add(Object.assign({active:true,onSpecial:false,specialPrice:null,createdAt:new Date().toISOString()},d));
     if(S.weekExists) await weekUpdate({prices:{[ref.id]:Number(d.price)}});}catch(e){handleWriteErr(e)}
 }
 function splitLine(l){return l.split(/[,，\t]/).map(s=>s.trim()).filter((s,i,a)=>s!==""||i<a.length-1)}
 function normDate2(s){const d=normDate(s);if(d)return d;const m=String(s||"").match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/);if(!m)return null;const y=m[3].length===2?"20"+m[3]:m[3];return `${y}-${pad(m[1])}-${pad(m[2])}`}
 function prodRowsFromLines(lines){const out=[];for(const l of lines){const c=splitLine(l);if(!c.length)continue;const name=String(c[0]||"").trim();const price=numOrNull(String(c[1]??"").replace(/[^\d.]/g,""));if(!name||price==null||/^(品名|品項|名稱)$/.test(name))continue;out.push({name,price,expiry:normDate2(c[2])})}return out}
-async function upsertProducts(rows){if(!S.db){toast("未連上資料庫");return}let add=0,upd=0;
-  for(const r of rows){const ex=S.products.find(p=>String(p.name).trim()===r.name);
-    try{if(ex){const d={price:r.price};if(r.expiry)d.expiry=r.expiry;if(ex.active===false)d.active=true;await S.db.doc("products/"+ex.id).update(d);if(S.weekExists&&!ex.onSpecial&&Number(ex.price)!==r.price)await weekUpdate({prices:{[ex.id]:r.price}});upd++}
-      else{await addProduct({name:r.name,price:r.price,expiry:r.expiry||null});add++}}catch(e){handleWriteErr(e);break}}
+async function upsertProducts(rows){if(!S.db){toast("未連上資料庫");return}let add=0,upd=0;const base=nextOrder();let i=0;
+  for(const r of rows){const ex=S.products.find(p=>String(p.name).trim()===r.name);const order=base+(i++);
+    try{if(ex){const d={price:r.price,order};if(r.expiry)d.expiry=r.expiry;if(ex.active===false)d.active=true;await S.db.doc("products/"+ex.id).update(d);if(S.weekExists&&!ex.onSpecial&&Number(ex.price)!==r.price)await weekUpdate({prices:{[ex.id]:r.price}});upd++}
+      else{await addProduct({name:r.name,price:r.price,expiry:r.expiry||null,order});add++}}catch(e){handleWriteErr(e);break}}
   toast(`品項：新增 ${add} 項、更新 ${upd} 項`)}
 async function bulkProducts(){const ta=$("#bulkProd");const rows=prodRowsFromLines(ta.value.split(/\n/).map(l=>l.trim()).filter(Boolean));if(!rows.length){toast("沒有讀到品項，請確認每行是：品名, 價格, 有效日期");return}ta.value="";await upsertProducts(rows)}
 async function importProdFile(f){if(!window.XLSX){toast("Excel 元件沒有載入，請重新整理頁面，或改用貼上");return}
@@ -1188,7 +1193,7 @@ async function downloadPrint(){
 }
 async function exportBill(){
   if(!S.dl){toast("這個檢視無法下載檔案");return}
-  const T=tallies(),paid=(S.week&&S.week.paid)||{};const ps=S.products.filter(p=>p.active!==false);
+  const T=tallies(),paid=(S.week&&S.week.paid)||{};const ps=S.products.filter(p=>p.active!==false).sort(prodCmp);
   const q=v=>`"${String(v??"").replace(/"/g,'""')}"`;
   let rows=[["週次","生活組","學號","姓名","弟兄/姊妹",...ps.map(p=>p.name),"件數","應收","已收"].map(q).join(",")];
   for(const st of gradeStudents().sort((a,b)=>a.group-b.group||String(a.sid).localeCompare(String(b.sid)))){const t=studentTotal(st.id);
