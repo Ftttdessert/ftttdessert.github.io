@@ -69,7 +69,7 @@
       <form id="g-form" class="g-form">
         <input id="g-email" type="email" placeholder="Email" autocomplete="email" required>
         <input id="g-pass" type="password" placeholder="密碼" autocomplete="current-password" required>
-        <div class="g-row"><button class="btn" type="submit">Email 登入</button><button class="btn ghost" type="button" id="g-reset">忘記密碼</button></div>
+        <div class="g-row"><button class="btn" type="submit">Email 登入</button><button class="btn" type="button" id="g-signup">第一次使用：建立密碼</button><button class="btn ghost" type="button" id="g-reset">忘記密碼</button></div>
       </form></div></details>`);
     document.getElementById("g-sform").onsubmit = async ev => {
       ev.preventDefault();
@@ -103,7 +103,17 @@
     };
     document.getElementById("g-form").onsubmit = async ev => {
       ev.preventDefault(); msg("登入中…", true);
-      try { await auth.signInWithEmailAndPassword(em(), pw()); } catch (e) { msg(errText(e)); }
+      try { await auth.signInWithEmailAndPassword(em(), pw()); }
+      catch (e) { msg(e && /invalid-credential|wrong-password|user-not-found|invalid-login/.test(e.code || "") ? "Email 或密碼不對。第一次用這個 Email 請按「第一次使用：建立密碼」；忘記密碼請按「忘記密碼」。" : errText(e)); }
+    };
+    document.getElementById("g-signup").onclick = async () => {
+      if (!em() || !pw()) { msg("請填 Email 和想設定的密碼（至少 6 個字）。"); return; }
+      msg("建立中…", true);
+      try {
+        const cred = await auth.createUserWithEmailAndPassword(em(), pw());
+        try { await cred.user.sendEmailVerification(); } catch (e) { }
+        handleUser(auth.currentUser, true);
+      } catch (e) { msg(e && e.code === "auth/email-already-in-use" ? "這個 Email 已經有帳號了：請直接按「Email 登入」；忘記密碼請按「忘記密碼」重設。" : errText(e)); }
     };
     document.getElementById("g-reset").onclick = async () => {
       if (!em()) { msg("請先在上面填你的 Email，再按「忘記密碼」。"); return; }
@@ -115,7 +125,7 @@
   /* ---------- 負責人 Email 驗證 ---------- */
   function showVerify(u) {
     show(`<h1>請驗證你的 Email</h1>
-      <p>${esc(u.email)} 是負責人帳號，要先驗證 Email 才能管理帳本。請到信箱找 Firebase 寄來的信，點裡面的連結，再回來按「我已完成驗證」。</p>
+      <p>驗證信已寄到 <b>${esc(u.email)}</b>。請到信箱（也看一下垃圾郵件）打開信、點裡面的連結，再回來按「我已完成驗證」。</p>
       <div class="g-row"><button class="btn pri" id="g-done">我已完成驗證</button><button class="btn" id="g-resend">重寄驗證信</button><button class="btn ghost" id="g-out">登出</button></div>
       <p id="g-msg" class="g-msg"></p>`);
     document.getElementById("g-done").onclick = async () => {
@@ -162,6 +172,8 @@
     try { await checkUser(u); } finally { busy = false; }
   }
   async function checkUser(u) {
+    // 用 Email＋密碼建立的帳號，要先驗證 Email（負責人一定要驗證過才算數）
+    if ((u.providerData || []).some(p => p && p.providerId === "password") && !(u.email || "").endsWith("@" + SID_DOMAIN) && !u.emailVerified) { showVerify(u); return; }
     const prof = { name: nameOf(u), email: (u.email || "").toLowerCase(), at: new Date().toISOString() };
     if (pendingSid && (u.email || "").endsWith("@" + SID_DOMAIN)) prof.sid = pendingSid;
     fs.doc("profiles/" + u.uid).set(prof, { merge: true }).catch(() => { });
