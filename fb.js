@@ -38,43 +38,66 @@
   // iPhone 從主畫面打開時，Google 登入會失敗（Apple 把儲存空間隔開），只能用 Email
   const iosApp = (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1))
     && (navigator.standalone === true || (window.matchMedia && matchMedia("(display-mode: standalone)").matches));
+  // 學員用「學號＋名字」登入：背後自動換成一個固定的帳號（不會寄信）
+  const SID_DOMAIN = "student.dessert-c5d5b.web.app";
+  const normName = n => String(n || "").replace(/\s+/g, "");
+  function sidEmail(sid) {
+    const t = String(sid).trim().toLowerCase();
+    if (/^[a-z0-9._-]+$/.test(t)) return t + "@" + SID_DOMAIN;
+    return "x" + Array.from(new TextEncoder().encode(t)).map(b => b.toString(16).padStart(2, "0")).join("") + "@" + SID_DOMAIN;
+  }
+  const sidPass = (sid, name) => "snack:" + String(sid).trim().toLowerCase() + ":" + normName(name);
+  let pendingCode = "", pendingSid = "";
+
   function showLogin() {
     show(`<h1>點心室</h1>
-      <p class="g-muted">請先登入。第一次登入的人，要再輸入負責人給的「通行碼」。</p>
-      ${iosApp ? `<p class="g-small" style="font-size:13px">iPhone 主畫面 App 請用 Email 登入。第一次用請填 Email、密碼、名字，再按「註冊新帳號」。</p>` : `<button class="btn pri g-big" id="g-google">用 Google 帳號登入</button>
-      <div class="g-or"><span>或用 Email</span></div>`}
-      <form id="g-form" class="g-form">
-        <input id="g-email" type="email" placeholder="Email" autocomplete="email" required>
-        <input id="g-pass" type="password" placeholder="密碼（至少 6 個字）" autocomplete="current-password" required>
-        <input id="g-name" placeholder="你的名字（註冊時才需要）" autocomplete="name">
-        <div class="g-row"><button class="btn pri" type="submit">登入</button><button class="btn" type="button" id="g-signup">註冊新帳號</button><button class="btn ghost" type="button" id="g-reset">忘記密碼</button></div>
+      <p class="g-muted">輸入學號和名字就能登入。第一次登入還要輸入負責人給的「通行碼」。</p>
+      <form id="g-sform" class="g-form">
+        <input id="g-sid" placeholder="學號" autocomplete="username" autocapitalize="off" required>
+        <input id="g-sname" placeholder="名字" autocomplete="name" required>
+        <input id="g-scode" placeholder="通行碼（第一次登入才需要）" autocomplete="off" autocapitalize="off">
+        <button class="btn pri g-big" type="submit">登入</button>
       </form>
       <p id="g-msg" class="g-msg"></p>
-      ${iosApp ? "" : `<p class="g-small">iPhone 加到主畫面後只能用 Email 登入；用 LINE 打開連結時如果 Google 登入失敗，也請改用 Email。</p>`}`);
+      <details class="g-owner"><summary class="g-small" style="cursor:pointer">負責人／用 Email 或 Google 登入</summary>
+      <div class="g-form" style="margin-top:10px">
+      ${iosApp ? `<p class="g-small">iPhone 主畫面 App 不能用 Google 登入，請用 Email ＋ 密碼。</p>` : `<button class="btn g-big" id="g-google" type="button">用 Google 帳號登入</button>`}
+      <form id="g-form" class="g-form">
+        <input id="g-email" type="email" placeholder="Email" autocomplete="email" required>
+        <input id="g-pass" type="password" placeholder="密碼" autocomplete="current-password" required>
+        <div class="g-row"><button class="btn" type="submit">Email 登入</button><button class="btn ghost" type="button" id="g-reset">忘記密碼</button></div>
+      </form></div></details>`);
+    document.getElementById("g-sform").onsubmit = async ev => {
+      ev.preventDefault();
+      const sid = document.getElementById("g-sid").value.trim(), name = document.getElementById("g-sname").value.trim();
+      if (!sid || !name) { msg("請填學號和名字。"); return; }
+      pendingCode = document.getElementById("g-scode").value.trim(); pendingSid = sid;
+      try { localStorage.setItem("lookupQ", sid); } catch (e) { }
+      msg("登入中…", true);
+      const email = sidEmail(sid), pw = sidPass(sid, name);
+      try { await auth.signInWithEmailAndPassword(email, pw); return; }
+      catch (e) { if (!e || !/invalid-credential|user-not-found|wrong-password|invalid-login/.test(e.code || "")) { msg(errText(e)); return; } }
+      try {
+        const cred = await auth.createUserWithEmailAndPassword(email, pw);
+        await cred.user.updateProfile({ displayName: name });
+        handleUser(auth.currentUser, true);
+      } catch (e) {
+        msg(e && e.code === "auth/email-already-in-use" ? "這個學號已經登入過，但名字和上次輸入的不一樣。請輸入和第一次一樣的名字。" : errText(e));
+      }
+    };
     const em = () => document.getElementById("g-email").value.trim(), pw = () => document.getElementById("g-pass").value;
     if (document.getElementById("g-google")) document.getElementById("g-google").onclick = async () => {
       msg("");
       const prov = new firebase.auth.GoogleAuthProvider();
       try { await auth.signInWithPopup(prov); }
       catch (e) {
-        if (e && (e.code === "auth/popup-blocked" || e.code === "auth/operation-not-supported-in-this-environment")) msg("這裡不能用 Google 登入，請改用下面的 Email 登入（或用 Safari／Chrome 打開網址）。");
+        if (e && (e.code === "auth/popup-blocked" || e.code === "auth/operation-not-supported-in-this-environment")) msg("這裡不能用 Google 登入，請改用 Email 登入（或用 Safari／Chrome 打開網址）。");
         else msg(errText(e));
       }
     };
     document.getElementById("g-form").onsubmit = async ev => {
       ev.preventDefault(); msg("登入中…", true);
       try { await auth.signInWithEmailAndPassword(em(), pw()); } catch (e) { msg(errText(e)); }
-    };
-    document.getElementById("g-signup").onclick = async () => {
-      const name = document.getElementById("g-name").value.trim();
-      if (!em() || !pw()) { msg("請填 Email 和密碼。"); return; }
-      if (!name) { msg("註冊時請填你的名字，負責人才認得你。"); document.getElementById("g-name").focus(); return; }
-      msg("註冊中…", true);
-      try {
-        const cred = await auth.createUserWithEmailAndPassword(em(), pw());
-        await cred.user.updateProfile({ displayName: name });
-        handleUser(auth.currentUser, true);
-      } catch (e) { msg(errText(e)); }
     };
     document.getElementById("g-reset").onclick = async () => {
       if (!em()) { msg("請先在上面填你的 Email，再按「忘記密碼」。"); return; }
@@ -122,10 +145,19 @@
     handleUser(u, false);
   });
 
+  let busy = false, checkedUid = "";
   async function handleUser(u, force) {
-    if (started) return;
-    if (u.email && !u.displayName && !force) { /* Email 帳號沒填名字也沒關係 */ }
-    fs.doc("profiles/" + u.uid).set({ name: nameOf(u), email: (u.email || "").toLowerCase(), at: new Date().toISOString() }, { merge: true }).catch(() => { });
+    if (started || busy) return;
+    if (!force && checkedUid === u.uid) return;   // 同一個帳號已經檢查過，不要重畫畫面
+    // 剛用學號建立的帳號：等名字存好（updateProfile）後再繼續
+    if (!force && (u.email || "").endsWith("@" + SID_DOMAIN) && !u.displayName) return;
+    busy = true; checkedUid = u.uid;
+    try { await checkUser(u); } finally { busy = false; }
+  }
+  async function checkUser(u) {
+    const prof = { name: nameOf(u), email: (u.email || "").toLowerCase(), at: new Date().toISOString() };
+    if (pendingSid && (u.email || "").endsWith("@" + SID_DOMAIN)) prof.sid = pendingSid;
+    fs.doc("profiles/" + u.uid).set(prof, { merge: true }).catch(() => { });
     // 負責人：安全規則只讓負責人讀「通行碼」，讀得到就是負責人
     show(`<h1>點心室</h1><p class="g-muted">正在確認你的身分…</p>`);
     try { await fs.doc("secret/gate").get(); owner = true; try { localStorage.setItem("owner:" + u.uid, "1"); } catch (e) { } }
@@ -139,6 +171,13 @@
     if (!member) {
       try { const d = await fs.doc("members/" + u.uid).get(); member = d.exists; } catch (e) { }
       if (member) { try { localStorage.setItem("member:" + u.uid, "1"); } catch (e) { } }
+    }
+    if (!member && pendingCode) {
+      const code = pendingCode; pendingCode = "";
+      try {
+        await fs.doc("members/" + u.uid).set({ code, name: nameOf(u), email: u.email || "", at: new Date().toISOString() });
+        member = true; try { localStorage.setItem("member:" + u.uid, "1"); } catch (e) { }
+      } catch (e) { showCode(u); msg(e && e.code === "permission-denied" ? "通行碼不對，請再確認一次。" : "無法連線，請確認網路後再試。"); return; }
     }
     if (member) start(u); else showCode(u);
   }
@@ -177,8 +216,8 @@
       q = String(q || "").trim().toLowerCase(); if (!q) return [];
       const s = await fs.collection("profiles").get();
       return s.docs.map(d => Object.assign({ id: d.id }, d.data()))
-        .filter(p => String(p.name || "").toLowerCase().includes(q) || String(p.email || "").includes(q))
-        .slice(0, 20).map(p => ({ id: p.id, name: (p.name || "") + (p.email ? "（" + p.email + "）" : ""), isMe: p.id === me.uid }));
+        .filter(p => String(p.name || "").toLowerCase().includes(q) || String(p.email || "").includes(q) || String(p.sid || "").toLowerCase().includes(q))
+        .slice(0, 20).map(p => ({ id: p.id, name: (p.name || "") + (p.sid ? "（學號 " + p.sid + "）" : p.email && !p.email.endsWith("@" + SID_DOMAIN) ? "（" + p.email + "）" : ""), isMe: p.id === me.uid }));
     },
     profiles: async ids => {
       const out = {};
@@ -215,7 +254,7 @@
     const box = document.querySelector(".weekbox");
     if (box && !document.getElementById("logoutBtn")) {
       const b = document.createElement("button"); b.className = "btn sm ghost"; b.id = "logoutBtn"; b.textContent = "登出";
-      b.title = nameOf(u) + (u.email ? "（" + u.email + "）" : "");
+      b.title = nameOf(u) + ((u.email || "").endsWith("@" + SID_DOMAIN) ? "" : u.email ? "（" + u.email + "）" : "");
       b.onclick = () => { if (confirm("要登出 " + b.title + " 嗎？")) auth.signOut(); };
       box.appendChild(b);
     }
