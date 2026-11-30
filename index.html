@@ -569,7 +569,9 @@ function viewSpecial(){
         <td class="r"><input class="cell" type="number" id="psp-${esc(p.id)}" data-pf="specialPrice" data-pid="${esc(p.id)}" value="${esc(p.specialPrice??"")}" placeholder="—"></td>
         <td class="r num"><b>${money(effPrice(p))}</b> ${p.onSpecial?'<span class="tag sale">特價</span>':""}</td>
         <td>${off?'<span class="tag off">停售</span>':'<span class="tag ok">販售中</span>'}</td>
-        <td><button class="btn sm" data-act="toggleActive" data-pid="${esc(p.id)}">${off?"重新上架":"停售"}</button></td>
+        <td style="white-space:nowrap"><button class="btn sm" data-act="toggleActive" data-pid="${esc(p.id)}">${off?"重新上架":"停售"}</button>
+          ${S.confirmDelProd===p.id?`<span class="diff-bad" style="font-size:12px">${prodUsed(p.id)?"有畫記紀錄，刪除後這些畫記不再計費。":""}確定刪除？</span><button class="btn sm danger" data-act="delProdYes" data-pid="${esc(p.id)}">確定刪除</button><button class="btn sm" data-act="delProdNo">取消</button>`
+            :`<button class="btn sm ghost danger" data-act="delProd" data-pid="${esc(p.id)}">刪除</button>`}</td>
       </tr>`;
     }
     h+=`</tbody></table></div>`;
@@ -1159,6 +1161,13 @@ document.addEventListener("submit",async e=>{
   $("#np-name").value="";$("#np-price").value="";$("#np-exp").value="";$("#np-name").blur();
   toast("已新增 "+name);
 });
+/* 品項刪除：先確認；有畫記紀錄的會提醒 */
+function prodUsed(pid){return (S.allWeeks||[]).some(w=>Object.values(w.tallies||{}).some(t=>Number((t||{})[pid]||0)>0))}
+document.addEventListener("click",async e=>{const a=e.target.closest&&e.target.closest("[data-act]");if(!a)return;const act=a.dataset.act;
+  if(act==="delProd"){S.confirmDelProd=a.dataset.pid;render()}
+  else if(act==="delProdNo"){S.confirmDelProd=null;render()}
+  else if(act==="delProdYes"){const pid=a.dataset.pid;const p=S.products.find(x=>x.id===pid);S.confirmDelProd=null;
+    try{await S.db.doc("products/"+pid).delete();toast("已刪除「"+(p?p.name:"")+"」")}catch(err){handleWriteErr(err)}render()}});
 async function addProduct(d){
   if(!S.db){toast("未連上資料庫");return}
   if(typeof d.order!=="number")d=Object.assign({order:nextOrder()},d);
