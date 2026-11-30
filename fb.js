@@ -18,7 +18,7 @@
   auth.languageCode = "zh-TW";
   const fs = firebase.firestore();
   try { fs.settings({ ignoreUndefinedProperties: true, merge: true, experimentalForceLongPolling: true }); } catch (e) { }
-  try { fs.enablePersistence({ synchronizeTabs: true }).catch(() => { }); } catch (e) { }
+  try { fs.enablePersistence().catch(() => { }); } catch (e) { }
 
   const nameOf = u => (u && (u.displayName || (u.email || "").split("@")[0])) || "（未命名）";
   let started = false, me = null, owner = false;
