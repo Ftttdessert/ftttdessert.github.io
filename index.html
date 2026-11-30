@@ -189,6 +189,8 @@ tr.totrow td{font-weight:900;background:var(--bg)}
 @media (max-width:600px){.weekbox{margin-left:0;width:100%;justify-content:space-between}.weekbox .lbl{min-width:0}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 .xbtn{padding:2px 7px;margin-left:4px;min-height:0;line-height:1.4}
+.undobar{position:fixed;left:12px;right:12px;bottom:calc(64px + env(safe-area-inset-bottom,0px));z-index:16;margin:0 auto;max-width:460px;background:var(--ink);color:var(--paper);border-radius:12px;padding:10px 12px 10px 16px;display:flex;align-items:center;justify-content:space-between;gap:10px;box-shadow:0 4px 16px rgba(0,0,0,.3)}
+.undobar[hidden]{display:none}
 td.stick{white-space:normal;word-break:break-word;min-width:7em;max-width:14em}
 @media (max-width:700px){td:first-child,th:first-child{white-space:normal;word-break:break-word;min-width:6em;max-width:11em}}
 .zoombar{position:fixed;right:10px;bottom:calc(10px + env(safe-area-inset-bottom,0px));z-index:15;display:flex;gap:4px;background:var(--paper);border:1px solid var(--line);border-radius:999px;padding:4px;box-shadow:0 2px 10px rgba(0,0,0,.15)}
@@ -478,6 +480,20 @@ $("#wkNext").onclick=()=>{S.weekKey=addDays(S.weekKey,7);subscribeWeek()};
 $("#wkToday").onclick=()=>{S.weekKey=ymd(mondayOf(new Date()));subscribeWeek()};
 
 /* ---------- render ---------- */
+/* ---------- 名單刪除的復原：記住刪掉的人（含原本的編號），按「復原」放回去，畫記紀錄也會回來 ---------- */
+function loadUndo(){try{const u=JSON.parse(localStorage.getItem("undoStu")||"null");return u&&Array.isArray(u.list)&&u.list.length?u:null}catch(e){return null}}
+function rememberDeleted(list){if(!list||!list.length){toast("已刪除");return}
+  const u={at:new Date().toISOString(),list:list.map(st=>{const d=Object.assign({},st);delete d.id;return {id:st.id,data:d}})};
+  try{localStorage.setItem("undoStu",JSON.stringify(u))}catch(e){}S.undoStu=u;showUndoBar(u)}
+function showUndoBar(u){let b=document.getElementById("undoBar");if(!b){b=document.createElement("div");b.id="undoBar";b.className="undobar";document.body.appendChild(b)}
+  b.innerHTML=`<span>已刪除 ${u.list.length} 位${u.list.length<=3?"（"+u.list.map(x=>esc(x.data.name||"")).join("、")+"）":""}</span><button type="button" class="btn sm pri" data-act="undoStu">↩ 復原</button>`;
+  b.hidden=false;clearTimeout(showUndoBar._t);showUndoBar._t=setTimeout(()=>{b.hidden=true},20000)}
+async function undoDeleted(){const u=S.undoStu||loadUndo();if(!u){toast("沒有可以復原的刪除");return}let n=0;
+  for(const x of u.list){try{await S.db.doc("students/"+x.id).set(x.data);n++}catch(e){handleWriteErr(e);break}}
+  if(n===u.list.length){try{localStorage.removeItem("undoStu")}catch(e){}S.undoStu=null}
+  const b=document.getElementById("undoBar");if(b)b.hidden=true;toast("已復原 "+n+" 位，畫記紀錄也回來了");render()}
+function undoStuPanel(){const u=S.undoStu||loadUndo();if(!u)return "";const t=new Date(u.at);const when=`${t.getMonth()+1}/${t.getDate()} ${String(t.getHours()).padStart(2,"0")}:${String(t.getMinutes()).padStart(2,"0")}`;
+  return `<div class="panel form-inline" style="border-color:var(--accent)"><span>上次刪除（${when}）：${u.list.length} 位　${esc(u.list.slice(0,6).map(x=>x.data.name||"").join("、"))}${u.list.length>6?"…":""}</span><button class="btn sm pri" data-act="undoStu">↩ 復原上次刪除</button></div>`}
 /* ---------- 畫面放大縮小 ---------- */
 function setZoom(z){z=Math.max(.7,Math.min(1.6,Math.round(z*10)/10));try{localStorage.setItem("zoom",String(z))}catch(e){}
   const mn=document.getElementById("main");if(mn)mn.style.zoom=z;const hd=document.querySelector("header.top");if(hd)hd.style.zoom=z;const v=document.getElementById("zoomVal");if(v)v.textContent=Math.round(z*100)+"%"}
@@ -879,6 +895,7 @@ function weeklyRoster(){
   h+=`<details class="panel"><summary style="cursor:pointer;font-weight:700">或用貼上的方式</summary><p class="muted" style="font-size:13px;margin:6px 0 8px">每行一位：<code>組別(1-6), 姓名, 學號, 弟兄/姊妹, 年級(可省略)</code></p>
     <textarea id="bulkStu" placeholder="1, 王小明, 115001, 弟兄&#10;1, 陳美華, 115002, 姊妹"></textarea>
     <div style="margin-top:8px"><button class="btn" data-act="bulkStu">加入名單</button></div></details>`;
+  h+=undoStuPanel();
   if(S.students.length){
     S.picked=S.picked||new Set();const GS=gradeStudents();const np=GS.filter(s=>S.picked.has(s.id)).length;
     h+=`<h3>目前名單：${GRADE_NAME[S.grade]}（${GS.length} 人）</h3>`;
@@ -1047,7 +1064,7 @@ document.addEventListener("click",async e=>{const a=e.target.closest&&e.target.c
   if(act==="pickDel"){S.confirmBulkDel=true;render()}
   else if(act==="pickDelNo"){S.confirmBulkDel=false;render()}
   else if(act==="pickClear"){S.picked.clear();S.confirmBulkDel=false;render()}
-  else if(act==="pickDelYes"){S.confirmBulkDel=false;const ids=[...S.picked];let n=0;for(const id of ids){try{await S.db.doc("students/"+id).delete();S.picked.delete(id);n++}catch(err){handleWriteErr(err);break}}toast("已刪除 "+n+" 位");render()}
+  else if(act==="pickDelYes"){S.confirmBulkDel=false;const ids=[...S.picked];let n=0;const gone=[];for(const id of ids){const st=S.students.find(x=>x.id===id);try{await S.db.doc("students/"+id).delete();S.picked.delete(id);n++;if(st)gone.push(st)}catch(err){handleWriteErr(err);break}}rememberDeleted(gone);render()}
   else if(act==="pickHelper"||act==="pickUnhelper")await setRosterHelpers([...S.picked],act==="pickHelper"?a.dataset.g:null);
   else if(act==="rkRemove"||act==="rkRenew"){if(!S.isAdmin)return;const keys=Object.assign({},S.accessKeys||{});const k=a.dataset.k;if(act==="rkRemove")delete keys[k];else if(keys[k])keys[k]=Object.assign({},keys[k],grantEntry(keys[k].grade));
     try{await S.db.doc("access/helpers").set({map:S.access||{},keys});toast(act==="rkRemove"?"已移除":"已續用")}catch(err){handleWriteErr(err)}}});
@@ -1192,7 +1209,8 @@ document.addEventListener("click",async e=>{
   else if(act==="bulkStu")bulkStudents();
   else if(act==="delStu"){S.confirmDel=a.dataset.sid;render()}
   else if(act==="delStuNo"){S.confirmDel=null;render()}
-  else if(act==="delStuYes"){const id=a.dataset.sid;S.confirmDel=null;try{await S.db.doc("students/"+id).delete();toast("已刪除")}catch(err){handleWriteErr(err)}}
+  else if(act==="delStuYes"){const id=a.dataset.sid;S.confirmDel=null;const st=S.students.find(x=>x.id===id);try{await S.db.doc("students/"+id).delete();rememberDeleted(st?[st]:[])}catch(err){handleWriteErr(err)}}
+  else if(act==="undoStu"){await undoDeleted()}
   else if(act==="loadSample")loadSample();
   else if(act==="clearSample")clearSample();
   else if(act==="downloadPrint")downloadPrint();
@@ -1451,7 +1469,7 @@ async function importRosterFile(file){
     const mk=r.sid?"s:"+sk(r.sid):"n:"+r.group+":"+String(r.name).trim();
     const ex=(made[mk]?{id:made[mk]}:null)||(r.sid&&S.students.find(s=>sk(s.sid)===sk(r.sid)))||S.students.find(s=>!s.sid&&s.name===r.name&&Number(s.group)===r.group)||(!r.sid&&S.students.find(s=>s.name===r.name&&Number(s.group)===r.group));
     try{if(ex){seen.add(ex.id);await S.db.doc("students/"+ex.id).update(data);upd++}else{const ref=await S.db.collection("students").add(data);seen.add(ref.id);made[mk]=ref.id;add++}}catch(e){handleWriteErr(e);break}}
-  if(S.replaceRoster&&out.length){for(const st of S.students.slice()){if(!seen.has(st.id)){try{await S.db.doc("students/"+st.id).delete();del++}catch(e){}}}}
+  if(S.replaceRoster&&out.length){const gone=[];for(const st of S.students.slice()){if(!seen.has(st.id)){try{await S.db.doc("students/"+st.id).delete();del++;gone.push(st)}catch(e){}}}if(gone.length)rememberDeleted(gone)}
   S.importMsg=`<div class="notice" style="background:var(--accent-soft)"><b>「${esc(file.name)}」匯入完成：</b>新增 ${add} 位、更新 ${upd} 位${del?`、刪除 ${del} 位`:""}。
     ${noG?`<br>有 ${noG} 位沒有標示弟兄／姊妹，先當作弟兄，請在下方名單修改。`:""}
     ${skipped.length?`<br><b>${skipped.length} 位找不到生活組，沒有匯入：</b>${skipped.slice(0,20).map(r=>`${esc(r.name)}（${esc(r.where)}）`).join("、")}${skipped.length>20?"…":""}。請在 Excel 加一欄「生活組」或用「新增一位學員」。`:""}</div>`;
