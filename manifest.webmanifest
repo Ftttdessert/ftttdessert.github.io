@@ -1,6 +1,6 @@
 {
-  "name": "點心部帳本",
-  "short_name": "點心帳本",
+  "name": "點心室",
+  "short_name": "點心室",
   "description": "點收貨、品項特價、每週登記與財務報表",
   "lang": "zh-Hant",
   "start_url": "./",
