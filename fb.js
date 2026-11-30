@@ -172,8 +172,6 @@
     try { await checkUser(u); } finally { busy = false; }
   }
   async function checkUser(u) {
-    // 用 Email＋密碼建立的帳號，要先驗證 Email（負責人一定要驗證過才算數）
-    if ((u.providerData || []).some(p => p && p.providerId === "password") && !(u.email || "").endsWith("@" + SID_DOMAIN) && !u.emailVerified) { showVerify(u); return; }
     const prof = { name: nameOf(u), email: (u.email || "").toLowerCase(), at: new Date().toISOString() };
     if (pendingSid && (u.email || "").endsWith("@" + SID_DOMAIN)) prof.sid = pendingSid;
     fs.doc("profiles/" + u.uid).set(prof, { merge: true }).catch(() => { });
@@ -185,6 +183,8 @@
       else { try { owner = localStorage.getItem("owner:" + u.uid) === "1"; } catch (x) { } }
     }
     if (owner) { start(u); return; }
+    // 自己用 Email 建立、還沒驗證的帳號：先驗證（負責人幫忙設定密碼的帳號不用）
+    if ((u.providerData || []).some(p => p && p.providerId === "password") && !(u.email || "").endsWith("@" + SID_DOMAIN) && !u.emailVerified) { showVerify(u); return; }
     let member = false;
     try { member = localStorage.getItem("member:" + u.uid) === "1"; } catch (e) { }
     if (!member) {
@@ -281,6 +281,7 @@
     const shims = { db: dbShim, user: userShim, downloads: dlShim };
     window.claude = { use: async name => shims[name] || null };
     window.FB = { fs, auth, user: u };
+    fs.doc("members/" + u.uid).get().then(d => { if (d.exists && d.data().key) { window.FB.memberKey = d.data().key; if (window.__reapplyAccess) window.__reapplyAccess(); } }).catch(() => { });
     gate.hidden = true; gate.innerHTML = "";
     const box = document.querySelector(".weekbox");
     if (box && !document.getElementById("logoutBtn")) {
