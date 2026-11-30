@@ -818,6 +818,9 @@ function viewAccess(){
     <div class="tablebox"><table><tbody>${OL.map(em=>`<tr><td><b>${esc(em)}</b>${em===myEm?' <span class="tag ok">你</span>':""}</td><td style="text-align:right">${OL.length<2?'<span class="muted" style="font-size:12px">至少要有一位</span>':S.confirmOwner===em?`<button class="btn sm danger" data-act="rmOwnerYes" data-email="${esc(em)}">確定移除</button> <button class="btn sm" data-act="rmOwnerNo">取消</button>`:`<button class="btn sm ghost danger" data-act="rmOwner" data-email="${esc(em)}">移除</button>`}</td></tr>`).join("")}</tbody></table></div>
     ${S.confirmOwner&&S.confirmOwner===myEm?'<div class="notice bad">移除自己之後，你就看不到財務報表和權限設定了。</div>':""}
     <form class="form-inline" id="ownerForm"><input id="owner-email" type="email" placeholder="新負責人的 Google 信箱" autocomplete="off"><button class="btn pri" type="submit">新增負責人</button></form></div>`;
+  h+=`<div class="panel" style="display:flex;flex-direction:column;gap:8px"><h3>iPhone 主畫面 App 登入密碼</h3>
+    <p class="muted" style="margin:0;font-size:13px">iPhone 從主畫面打開時不能用 Google 登入。在這裡幫你目前的帳號（${esc(myEm)}）設定一組密碼，之後在 iPhone 用「Email ＋ 這組密碼」登入，一樣是負責人。</p>
+    <form class="form-inline" id="pwForm"><input id="pw-new" type="password" placeholder="新密碼（至少 6 個字）" autocomplete="new-password"><button class="btn pri" type="submit">設定密碼</button></form></div>`;
   h+=`<div class="panel" style="display:flex;flex-direction:column;gap:8px"><h3>入場通行碼</h3>
     ${S.gateCode?`<p style="margin:0">目前通行碼：<b class="num" style="font-size:18px">${esc(S.gateCode)}</b></p><p class="muted" style="margin:0;font-size:13px">把網址和通行碼告訴學員、服事者。每個人第一次登入時輸入一次就好。改通行碼不會把已經進來的人踢出去。</p>`:`<div class="notice bad">還沒設定通行碼：除了你以外，沒有人能進入帳本。請先設定一個。</div>`}
     <form class="form-inline" id="gateForm"><input id="gate-code" placeholder="設定新的通行碼（至少 4 個字）" autocomplete="off"><button class="btn pri" type="submit">儲存通行碼</button></form></div>`;
@@ -837,6 +840,7 @@ document.addEventListener("click",async e=>{const a=e.target.closest&&e.target.c
   if(act==="rmOwner"){S.confirmOwner=a.dataset.email;render()}
   else if(act==="rmOwnerNo"){S.confirmOwner=null;render()}
   else if(act==="rmOwnerYes"){const em=a.dataset.email;S.confirmOwner=null;const L=ownerEmails().filter(x=>x!==em);if(!L.length){toast("至少要有一位負責人");render();return}const ok=await saveOwners(L);if(ok&&em===myEmail()){try{localStorage.removeItem("owner:"+window.FB.user.uid)}catch(x){}setTimeout(()=>location.reload(),900)}}});
+document.addEventListener("submit",async e=>{if(e.target.id!=="pwForm")return;e.preventDefault();const inp=$("#pw-new");const v=inp.value||"";if(v.length<6){toast("密碼至少 6 個字");return}try{await window.FB.auth.currentUser.updatePassword(v);inp.value="";inp.blur();toast("密碼已設定，iPhone 可以用 Email 登入了")}catch(err){toast(err&&err.code==="auth/requires-recent-login"?"為了安全，請先登出、再用 Google 登入一次，然後馬上設定密碼":"設定失敗："+((err&&err.code)||""))}});
 async function importMove(f){
   if(!S.isAdmin||!S.db||!window.FB)return;
   let d;try{d=JSON.parse(await f.text())}catch(e){toast("檔案讀不出來，請確認是「搬家檔」.json");return}
