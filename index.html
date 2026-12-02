@@ -77,6 +77,9 @@ h3{font-size:16px;margin:0}
 .sec{display:flex;flex-direction:column;gap:16px}
 .sechead{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px 16px}
 .sechead p{margin:0;color:var(--muted);font-size:13px;flex:1 1 300px}
+body:not(.show-help) .sechead > p, body:not(.show-help) .helptxt{display:none}
+.helpbtn{margin-left:10px;vertical-align:middle;border:1px solid var(--line);background:var(--paper);color:var(--muted);border-radius:999px;font:inherit;font-size:13px;font-weight:700;padding:3px 12px;cursor:pointer}
+body.show-help .helpbtn{color:var(--accent);border-color:var(--accent)}
 .panel{background:var(--paper);border:1px solid var(--line);border-radius:var(--r);padding:16px;min-width:0}
 .btn{font:inherit;font-weight:700;font-size:14px;border:1px solid var(--line);background:var(--paper);color:var(--ink);border-radius:6px;padding:7px 12px;cursor:pointer}
 .btn:hover{border-color:var(--accent)}
@@ -642,6 +645,11 @@ function viewCalc(){const c=calcState();
 function calcSet(d,v){const c=calcState();v=Math.max(0,Math.floor(Number(v)||0));if(v)c[d]=v;else delete c[d];calcSave();calcRefresh()}
 document.addEventListener("input",e=>{const t=e.target;if(t.dataset&&t.dataset.calcin){calcSet(t.dataset.calcin,t.value)}});
 document.addEventListener("click",e=>{const b=e.target.closest&&e.target.closest("[data-calc]");if(!b)return;const d=b.dataset.calc,c=calcState();const v=Math.max(0,(Number(c[d])||0)+Number(b.dataset.step));calcSet(d,v);const i=document.getElementById("calc-"+d);if(i)i.value=v||""});
+/* ---------- 頁面說明：預設收起來 ---------- */
+function helpOpen(){try{return localStorage.getItem("showHelp")==="1"}catch(e){return false}}
+function applyHelp(){document.body.classList.toggle("show-help",helpOpen());document.querySelectorAll(".helpbtn").forEach(b=>{b.textContent=helpOpen()?"收起說明":"說明";b.setAttribute("aria-expanded",String(helpOpen()))})}
+document.addEventListener("click",e=>{const b=e.target.closest&&e.target.closest("[data-help]");if(!b)return;try{localStorage.setItem("showHelp",helpOpen()?"0":"1")}catch(err){}applyHelp()});
+setTimeout(applyHelp,0);
 /* ---------- 畫面放大縮小 ---------- */
 function setZoom(z){z=Math.max(.7,Math.min(1.6,Math.round(z*10)/10));try{localStorage.setItem("zoom",String(z))}catch(e){}
   const mn=document.getElementById("main");if(mn)mn.style.zoom=z;const hd=document.querySelector("header.top");if(hd)hd.style.zoom=z;const v=document.getElementById("zoomVal");if(v)v.textContent=Math.round(z*100)+"%"}
@@ -739,6 +747,9 @@ function render(){
   else if(S.tab==="calc") h+=viewCalc();
   else h+=viewWeekly();
   m.innerHTML=`<div class="sec">${h}</div>`;
+  // 每頁的說明先收起來，按「說明」才展開
+  m.querySelectorAll(".sechead").forEach(sh=>{if(!sh.querySelector(":scope > p")||sh.querySelector(".helpbtn"))return;const t=sh.querySelector("h2,h3");if(!t)return;
+    t.insertAdjacentHTML("beforeend",`<button type="button" class="helpbtn" data-help="1" aria-expanded="${helpOpen()}">${helpOpen()?"收起說明":"說明"}</button>`)});
   if(focusId){const el=document.getElementById(focusId);if(el){if(gridVal!=null)el.value=gridVal;el.focus();if(gridVal!=null&&el.select)el.select()}}
   window.scrollTo(0,keepScroll);
   if(S.openStudent) renderDrawer();
@@ -794,13 +805,13 @@ function viewReceive(){
     </tr>`;
   }
   const sub=`<th class="r">上週盤點</th><th class="r">本週上架</th><th class="r">週間再上架</th><th class="r after">上架後庫存</th><th class="r">本週盤點</th>`;
-  h+=`<p class="muted" style="margin:0;font-size:13px">表格往下滑時，上面的欄位名稱會一直留著；空白格裡的淡字也會提示要填什麼。</p><div class="tablebox recvbox"><table class="recv">
+  h+=`<p class="muted helptxt" style="margin:0;font-size:13px">表格往下滑時，上面的欄位名稱會一直留著；空白格裡的淡字也會提示要填什麼。</p><div class="tablebox recvbox"><table class="recv">
     <thead><tr><th rowspan="2" class="stick">品項／有效日期</th><th rowspan="2" class="r lb buycol">本週進貨</th>${curLocs().map(lk=>`<th colspan="5" class="c lb loc">${locName(lk)}</th>`).join("")}<th colspan="7" class="c lb tot">${curLocs().length>1?"合計":"小計"}</th><th colspan="5" class="c lb">收費對帳</th></tr>
     <tr>${curLocs().map(()=>sub.replace('<th class="r">','<th class="r lb">')).join("")}<th class="r lb">上週盤點</th><th class="r">本週上架</th><th class="r">週間再上架</th><th class="r after">上架後庫存</th><th class="r">本週盤點</th><th class="r">售出</th><th class="r">總庫存</th><th class="r lb">單價</th><th class="r">應收（點貨）</th><th class="r">畫記數</th><th class="r">畫記金額</th><th class="r">畫記−售出</th></tr></thead>
     <tbody>${rows}</tbody>
     <tfoot><tr><td class="stick">合計</td><td class="r num lb">${T.buy}</td><td colspan="${curLocs().length*5}" class="lb"></td><td class="r num lb">${T.open}</td><td class="r num">${T.recv}</td><td class="r num">${T.recv2}</td><td class="r num">${T.open+T.recv+T.recv2}</td><td class="r num">${T.close}</td><td class="r num">${T.sold}</td><td class="r num">${T.storeOn?T.store:"—"}</td><td class="lb"></td><td class="r num">${money(T.due)}</td><td class="r num">${T.tally}</td><td class="r num">${money(T.tallyAmt)}</td><td class="r num">${T.diff}</td></tr></tfoot>
   </table></div>
-  <p class="muted" style="margin:0;font-size:13px">「本週進貨」每個品項只有一格，不分樓層；「上週盤點」只有上週點貨剩下、在架上的數量；「上架後庫存」＝上週盤點＋本週上架＋週間再上架（架上的總數）；「總庫存」＝本週進貨＋上週盤點＋本週上架＋週間再上架−本週售出（這週還沒填就接續上一次）。「未點完」表示有一區還沒填本週盤點。「畫記−售出」為負數代表有人拿了沒畫記（少收）。標「1 畫記＝2 個」的品項（例如兩入一包的果凍），畫記 1 次會算售出 2 個；標「庫存單位不同」的品項（例如用罐、包點貨的鮮乳、咖啡），不跟畫記比對。這些設定在「品項與特價」的「庫存換算」。</p>`;
+  <p class="muted helptxt" style="margin:0;font-size:13px">「本週進貨」每個品項只有一格，不分樓層；「上週盤點」只有上週點貨剩下、在架上的數量；「上架後庫存」＝上週盤點＋本週上架＋週間再上架（架上的總數）；「總庫存」＝本週進貨＋上週盤點＋本週上架＋週間再上架−本週售出（這週還沒填就接續上一次）。「未點完」表示有一區還沒填本週盤點。「畫記−售出」為負數代表有人拿了沒畫記（少收）。標「1 畫記＝2 個」的品項（例如兩入一包的果凍），畫記 1 次會算售出 2 個；標「庫存單位不同」的品項（例如用罐、包點貨的鮮乳、咖啡），不跟畫記比對。這些設定在「品項與特價」的「庫存換算」。</p>`;
   h+=addProductForm();
   return h;
 }
