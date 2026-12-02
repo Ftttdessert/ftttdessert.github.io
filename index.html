@@ -831,9 +831,10 @@ function viewSpecial(){
   if(all.length){
     S.pickedProd=S.pickedProd||new Set();const npp=all.filter(p=>S.pickedProd.has(p.id)).length;
     h+=npp?`<div class="panel form-inline" style="position:sticky;top:calc(env(safe-area-inset-top,0px) + 96px);z-index:3"><b>已選 ${npp} 項</b>
-      ${S.confirmBulkProd?`<span class="diff-bad">${S.confirmBulkProd==="merge"?`把這 ${npp} 項合併成一項（留下最近貼上的那一個，畫記、點貨會搬過去）？`:`確定刪除這 ${npp} 項？${all.some(p=>S.pickedProd.has(p.id)&&prodUsed(p.id))?"其中有畫記紀錄的，刪除後不再計費。":""}`}</span><button class="btn sm danger" data-act="pickProdYes">確定</button><button class="btn sm" data-act="pickProdNo">取消</button>`
-        :`<button class="btn sm ghost danger" data-act="pickProdDel">刪除所選</button><button class="btn sm" data-act="pickProdOff">停售所選</button>${npp>1&&S.isAdmin?`<button class="btn sm pri" data-act="pickProdMerge">合併所選</button>`:""}<button class="btn sm ghost" data-act="pickProdClear">取消勾選</button>`}</div>`
-      :`<p class="muted" style="margin:0;font-size:13px">勾選左邊的方框，可以一次刪除、停售多項；名字寫法不同但其實是同一樣的（例如錯字），勾起來按「合併所選」，數字會一起搬過去。</p>`;
+      ${S.confirmBulkProd==="special"?`<label>特價價格<input id="bulkSp" type="number" inputmode="numeric" min="0" placeholder="空白＝用各自原本的特價" style="width:11em"></label><button class="btn sm pri" data-act="pickSpYes">設為特價</button><button class="btn sm" data-act="pickProdNo">取消</button>`
+      :S.confirmBulkProd?`<span class="diff-bad">${S.confirmBulkProd==="merge"?`把這 ${npp} 項合併成一項（留下最近貼上的那一個，畫記、點貨會搬過去）？`:`確定刪除這 ${npp} 項？${all.some(p=>S.pickedProd.has(p.id)&&prodUsed(p.id))?"其中有畫記紀錄的，刪除後不再計費。":""}`}</span><button class="btn sm danger" data-act="pickProdYes">確定</button><button class="btn sm" data-act="pickProdNo">取消</button>`
+        :`<button class="btn sm ghost danger" data-act="pickProdDel">刪除所選</button><button class="btn sm" data-act="pickProdOff">停售所選</button><button class="btn sm" data-act="pickSp">特價所選</button><button class="btn sm" data-act="pickSpOff">取消特價</button>${npp>1&&S.isAdmin?`<button class="btn sm pri" data-act="pickProdMerge">合併所選</button>`:""}<button class="btn sm ghost" data-act="pickProdClear">取消勾選</button>`}</div>`
+      :`<p class="muted" style="margin:0;font-size:13px">勾選左邊的方框，可以一次刪除、停售、設特價或取消特價；名字寫法不同但其實是同一樣的（例如錯字），勾起來按「合併所選」，數字會一起搬過去。</p>`;
     h+=`<div class="tablebox"><table><thead><tr><th><input type="checkbox" data-pickprodall="1" aria-label="全選" ${npp&&npp===all.length?"checked":""}></th><th>品名</th><th>有效日期</th><th class="r">原價</th><th>特價</th><th class="r">特價價格</th><th class="r">目前售價</th><th>狀態</th><th></th></tr></thead><tbody>`;
     for(const p of all){
       const off=p.active===false;
@@ -1501,9 +1502,17 @@ document.addEventListener("change",e=>{const t=e.target;if(!t.dataset)return;S.p
 document.addEventListener("click",async e=>{const a=e.target.closest&&e.target.closest("[data-act]");if(!a)return;const act=a.dataset.act;S.pickedProd=S.pickedProd||new Set();
   if(act==="pickProdDel"){S.confirmBulkProd="del";render()}
   else if(act==="pickProdMerge"){S.confirmBulkProd="merge";render()}
-  else if(act==="pickProdNo"){S.confirmBulkProd=null;render()}
+  else if(act==="pickProdNo"){S.confirmBulkProd=null;try{document.activeElement&&document.activeElement.blur()}catch(e){}render()}
   else if(act==="pickProdClear"){S.pickedProd.clear();S.confirmBulkProd=null;render()}
   else if(act==="pickProdOff"){let n=0;for(const id of [...S.pickedProd]){try{await S.db.doc("products/"+id).update({active:false});n++}catch(err){handleWriteErr(err);break}}S.pickedProd.clear();toast("已停售 "+n+" 項");render()}
+  else if(act==="pickSp"){S.confirmBulkProd="special";render();setTimeout(()=>{const i=document.getElementById("bulkSp");if(i)i.focus()},50)}
+  else if(act==="pickSpYes"||act==="pickSpOff"){const on=act==="pickSpYes",raw=on?(document.getElementById("bulkSp")||{}).value:"",sp=raw===""||raw==null?null:Math.max(0,Number(raw));
+    S.confirmBulkProd=null;try{document.activeElement&&document.activeElement.blur()}catch(e){}const L=S.products.filter(p=>S.pickedProd.has(p.id));const prices={};let n=0;
+    try{for(const p of L){const d={onSpecial:on};if(on&&sp!=null&&isFinite(sp))d.specialPrice=sp;await S.db.doc("products/"+p.id).update(d);prices[p.id]=effPrice(Object.assign({},p,d));n++}
+      if(n&&S.weekExists)await weekUpdate({prices});
+      const noPrice=on&&sp==null?L.filter(p=>p.specialPrice==null||p.specialPrice==="").length:0;
+      toast(on?`已把 ${n} 項設為特價`+(noPrice?`（其中 ${noPrice} 項還沒填特價價格，暫時用原價）`:""):`已取消 ${n} 項的特價`)}catch(err){handleWriteErr(err)}
+    S.pickedProd.clear();render()}
   else if(act==="pickProdYes"){const mode=S.confirmBulkProd;S.confirmBulkProd=null;const P=S.products.filter(p=>S.pickedProd.has(p.id));
     try{if(mode==="merge"&&P.length>1){const K=pickKeeper(P);for(const D of P)if(D.id!==K.id)await mergeProductInto(K,D);toast("已合併成「"+K.name+"」，數字都搬過去了")}
       else{let n=0;for(const p of P){await S.db.doc("products/"+p.id).delete();n++}toast("已刪除 "+n+" 項")}}catch(err){handleWriteErr(err)}
