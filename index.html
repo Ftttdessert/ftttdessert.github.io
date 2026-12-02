@@ -454,7 +454,7 @@ function semLabel(x){return (x&&x.name)||autoSemName(x.start)}
 function weekFloor(){if(S.isAdmin)return null;const cur=todaySem()||autoSemRange(ymd(new Date()));return ymd(mondayOf(parseYmd(cur.start)))}
 function clampWeek(){const f=weekFloor();if(f&&S.weekKey<f){S.weekKey=f;subscribeWeek()}}
 /* 學期清單：學期設定裡的學期，再加上沒被涵蓋的週次自動分成「年＋秋／春」 */
-function semList(){const L=S.semesters.map(x=>({id:x.id,name:semLabel(x),start:x.start,end:x.end}));
+function semList(){const L=S.semesters.map(x=>({id:x.id,name:semLabel(x),start:x.start,end:x.end,note:x.note||""}));
   for(const w of (S.allWeeks||[])){if(!w.key||L.some(x=>inSem(x,w.key)))continue;const r=autoSemRange(addDays(w.key,3));const nm=autoSemName(r.start);if(!L.some(x=>x.id==="auto-"+nm))L.push({id:"auto-"+nm,name:nm,start:r.start,end:r.end,auto:true})}
   return L.sort((a,b)=>a.start.localeCompare(b.start))}
 /* ---------- 不是管理者：只讀本學期的週次（資料庫也只開放這些） ---------- */
@@ -513,6 +513,7 @@ function renderSemModal(){
       <label>學期名稱<input id="sem-name-${i}" data-semf="name" data-i="${i}" value="${esc(x.name)}" placeholder="例：2026秋（空白會自動取名）" style="width:12em"></label>
       <label>期初日期<input type="date" id="sem-start-${i}" data-semf="start" data-i="${i}" value="${esc(x.start)}"></label>
       <label>期末日期<input type="date" id="sem-end-${i}" data-semf="end" data-i="${i}" value="${esc(x.end)}"></label>
+      <label>備註<input id="sem-note-${i}" data-semf="note" data-i="${i}" value="${esc(x.note||"")}" placeholder="例：測試階段" style="width:12em"></label>
       <button class="btn sm ghost danger" data-act="semDel" data-i="${i}">刪除</button></div>`).join("")}
       <button class="btn" data-act="semAdd" style="margin-top:8px">＋ 新增學期</button>
       <div id="semErr" class="diff-bad" style="font-size:13px;margin-top:8px"></div></div>
@@ -1366,7 +1367,7 @@ function viewSemReport(){const L=semList();if(!L.length)return `<div class="sech
   const D=semReportData(sel),sgn=n=>`<span class="${n<0?"diff-bad":""}">${n<0?"-":""}${money(Math.abs(n))}</span>`;
   let h=`<div class="sechead"><h2>學期報表 <span class="tag off">${GRADE_NAME[S.grade]}</span></h2><p>每學期的資料都會保留，隨時可以回來查。點心服事者只看得到本學期；以前學期的資料只有管理者看得到。</p></div>`;
   h+=`<div class="semchips" role="group" aria-label="選擇學期">${L.map(x=>`<button type="button" data-act="repSem" data-id="${esc(x.id)}" aria-pressed="${x.id===sel.id}">${esc(x.name)}</button>`).join("")}</div>`;
-  h+=`<p class="muted" style="margin:0;font-size:13px">${esc(sel.name)}：${esc(sel.start)}～${esc(sel.end)}${sel.auto?"（自動分的學期；要改日期請到「學期設定」）":""}</p>`;
+  h+=`<p class="muted" style="margin:0;font-size:13px">${esc(sel.name)}：${esc(sel.start)}～${esc(sel.end)}${sel.auto?"（自動分的學期；要改日期請到「學期設定」）":""}</p>${sel.note?`<div class="notice"><b>備註：</b>${esc(sel.note)}</div>`:""}`;
   h+=`<div class="tiles"><div class="tile"><div class="k">進貨支出</div><div class="v">${money(D.fin.spend)}</div></div><div class="tile"><div class="k">應收</div><div class="v">${money(D.fin.due)}</div></div>
     <div class="tile"><div class="k">實際收入</div><div class="v">${money(D.fin.income)}</div></div><div class="tile"><div class="k">奉獻款</div><div class="v">${money(D.fin.offering)}</div></div><div class="tile"><div class="k">結餘</div><div class="v">${sgn(D.fin.income+D.fin.offering-D.fin.spend)}</div></div></div>`;
   h+=`<div class="form-inline"><button class="btn sm pri" data-act="exportSem">下載這學期報表（Excel 可開）</button></div>`;
