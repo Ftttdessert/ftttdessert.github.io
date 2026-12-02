@@ -189,6 +189,8 @@ tr.totrow td{font-weight:900;background:var(--bg)}
 @media (max-width:600px){.weekbox{margin-left:0;width:100%;justify-content:space-between}.weekbox .lbl{min-width:0}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 .xbtn{padding:2px 7px;margin-left:4px;min-height:0;line-height:1.4}
+.pwwrap{position:relative;display:flex;flex:1;min-width:200px}.pwwrap input{flex:1;width:100%;padding-right:68px!important}
+.pweye{position:absolute;right:6px;top:50%;transform:translateY(-50%);border:1px solid var(--line);background:var(--paper);color:var(--ink);border-radius:8px;font:inherit;font-size:14px;font-weight:700;padding:6px 10px;cursor:pointer}
 .updbar{position:fixed;top:calc(8px + env(safe-area-inset-top,0px));left:12px;right:12px;margin:0 auto;max-width:420px;z-index:60;background:var(--accent);color:var(--accent-ink);border-radius:12px;padding:8px 8px 8px 16px;display:flex;align-items:center;justify-content:space-between;gap:10px;box-shadow:0 4px 16px rgba(0,0,0,.25);font-weight:700}
 .updbar .btn{background:var(--paper);color:var(--ink);border:0;min-height:38px;padding:0 18px;font-size:15px}
 table.recv input.cell[readonly]{cursor:pointer;caret-color:transparent}
@@ -473,8 +475,8 @@ async function saveNewCode(){const a=(document.getElementById("newCode").value||
 function codePanel(){const m=S.mgrCode||{};const when=m.updatedAt?new Date(m.updatedAt).toLocaleDateString("zh-TW"):"";
   return `<div class="panel" style="display:flex;flex-direction:column;gap:8px"><h3>管理者驗證碼</h3>
     <p class="muted" style="margin:0;font-size:13px">管理者登入時要輸入「FTTT」和這組驗證碼（不分大小寫）。每學期開始時會問你要不要更新。${when?`上次更新：${esc(when)}。`:""}</p>
-    ${S.showCodeForm?`<div class="form-inline"><input id="newCode" type="text" placeholder="新的驗證碼（至少 6 個字）" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" style="font-size:16px">
-      <input id="newCode2" type="text" placeholder="再輸入一次" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" style="font-size:16px"></div>
+    ${S.showCodeForm?`<div class="form-inline"><div class="pwwrap"><input id="newCode" type="password" placeholder="新的驗證碼（至少 6 個字）" autocomplete="new-password" autocapitalize="off" autocorrect="off" spellcheck="false" style="font-size:16px"><button type="button" class="pweye" data-pw="newCode" aria-label="顯示驗證碼">顯示</button></div>
+      <div class="pwwrap"><input id="newCode2" type="password" placeholder="再輸入一次" autocomplete="new-password" autocapitalize="off" autocorrect="off" spellcheck="false" style="font-size:16px"><button type="button" class="pweye" data-pw="newCode2" aria-label="顯示驗證碼">顯示</button></div></div>
       <label style="font-size:14px"><input type="checkbox" id="codeKick" checked> 其他已用舊驗證碼登入的裝置，都要重新輸入新的驗證碼</label>
       <div class="form-inline"><button class="btn pri" data-act="saveCode">儲存新的驗證碼</button><button class="btn" data-act="cancelCode">取消</button></div><div id="codeMsg" class="diff-bad" style="font-size:13px"></div>`
       :`<div><button class="btn" data-act="showCode">更新管理者驗證碼</button></div>`}</div>`}
@@ -605,6 +607,9 @@ function openPad(cell){const pid=cell.dataset.pid,lk=cell.dataset.lk||"7F",fld=c
   inp.onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();document.getElementById("npNext").click()}else if(e.key==="Escape")close()};
   setTimeout(()=>{inp.focus();inp.select()},50)}
 document.addEventListener("click",e=>{const c=e.target.closest&&e.target.closest("table.recv input.cell[data-stock]");if(!c)return;e.preventDefault();openPad(c)});
+/* 密碼欄位：按「顯示」看看有沒有打錯，再按一次「隱藏」 */
+document.addEventListener("click",e=>{const b=e.target.closest&&e.target.closest("[data-pw]");if(!b)return;e.preventDefault();const i=document.getElementById(b.dataset.pw);if(!i)return;
+  const show=i.type==="password";i.type=show?"text":"password";b.textContent=show?"隱藏":"顯示";b.setAttribute("aria-label",show?"隱藏驗證碼":"顯示驗證碼，確認有沒有打錯");i.focus()});
 /* ---------- 畫面放大縮小 ---------- */
 function setZoom(z){z=Math.max(.7,Math.min(1.6,Math.round(z*10)/10));try{localStorage.setItem("zoom",String(z))}catch(e){}
   const mn=document.getElementById("main");if(mn)mn.style.zoom=z;const hd=document.querySelector("header.top");if(hd)hd.style.zoom=z;const v=document.getElementById("zoomVal");if(v)v.textContent=Math.round(z*100)+"%"}
