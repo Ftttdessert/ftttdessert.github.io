@@ -189,6 +189,13 @@ tr.totrow td{font-weight:900;background:var(--bg)}
 @media (max-width:600px){.weekbox{margin-left:0;width:100%;justify-content:space-between}.weekbox .lbl{min-width:0}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 .xbtn{padding:2px 7px;margin-left:4px;min-height:0;line-height:1.4}
+.calcbox{display:flex;flex-direction:column;gap:10px;max-width:560px}
+.calcrow{display:grid;grid-template-columns:4.6em 48px minmax(60px,1fr) 48px 1.6em 5.5em;gap:8px;align-items:center}
+.calcrow .cd{font-weight:700;font-size:17px}.calcrow .np-b{min-height:48px;font-size:22px}
+.calcrow input{font:inherit;font-size:20px;font-weight:700;text-align:center;min-height:48px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);width:100%;padding:0 4px}
+.calcrow .cu{color:var(--muted)}.calcrow .cs{text-align:right;font-weight:700}
+.calctot{display:flex;justify-content:space-between;align-items:baseline;border-top:2px solid var(--ink);padding-top:10px;font-size:18px;font-weight:700}.calctot b{font-size:30px;color:var(--accent)}
+@media (max-width:420px){.calcrow{grid-template-columns:4em 42px minmax(50px,1fr) 42px 1.3em 4.6em;gap:6px}.calcrow .cd{font-size:15px}}
 .pwwrap{position:relative;display:flex;flex:1;min-width:200px}.pwwrap input{flex:1;width:100%;padding-right:68px!important}
 .pweye{position:absolute;right:6px;top:50%;transform:translateY(-50%);border:1px solid var(--line);background:var(--paper);color:var(--ink);border-radius:8px;font:inherit;font-size:14px;font-weight:700;padding:6px 10px;cursor:pointer}
 .updbar{position:fixed;top:calc(8px + env(safe-area-inset-top,0px));left:12px;right:12px;margin:0 auto;max-width:420px;z-index:60;background:var(--accent);color:var(--accent-ink);border-radius:12px;padding:8px 8px 8px 16px;display:flex;align-items:center;justify-content:space-between;gap:10px;box-shadow:0 4px 16px rgba(0,0,0,.25);font-weight:700}
@@ -270,6 +277,7 @@ html,body{margin:0}
       <a href="#special">品項與特價</a>
       <a href="#ranking">暢銷與未售出</a>
       <a href="#weekly">每週登記表</a>
+      <a href="#calc">計算機</a>
       <a href="#finance">財務報表</a>
       <a href="#semester" id="semTab" hidden>學期報表</a>
       <a href="#access" id="accessTab" hidden>權限設定</a>
@@ -394,9 +402,10 @@ function handleWriteErr(e){
 async function productSet(id,data){try{await S.db.doc("products/"+id).update(data)}catch(e){handleWriteErr(e)}}
 
 /* ---------- routing ---------- */
-const TABS=["receive","special","ranking","weekly","finance","semester","access"];
+const TABS=["receive","special","ranking","weekly","calc","finance","semester","access"];
 const ADMIN_TABS=["finance","semester","access"];
-function readHash(){const h=location.hash.replace("#","");S.tab=TABS.includes(h)?h:"receive";if(S.grade==="all"&&!ADMIN_TABS.includes(S.tab))S.tab="finance";if(ADMIN_TABS.includes(S.tab)&&!S.isAdmin)S.tab="receive";document.querySelectorAll("#tabs a").forEach(a=>a.setAttribute("aria-current",a.getAttribute("href")==="#"+S.tab?"page":"false"));render()}
+const ALL_TABS_OK=["finance","semester","access","calc"];
+function readHash(){const h=location.hash.replace("#","");S.tab=TABS.includes(h)?h:"receive";if(S.grade==="all"&&!ALL_TABS_OK.includes(S.tab))S.tab="finance";if(ADMIN_TABS.includes(S.tab)&&!S.isAdmin)S.tab="receive";document.querySelectorAll("#tabs a").forEach(a=>a.setAttribute("aria-current",a.getAttribute("href")==="#"+S.tab?"page":"false"));render()}
 window.addEventListener("hashchange",readHash);
 
 /* ---------- week switching ---------- */
@@ -557,9 +566,9 @@ async function backupAll(){
   const buf=XLSX.write(wb,{bookType:"xlsx",type:"array"});
   try{await S.dl.save({filename:`點心室備份_${ymd(new Date())}.xlsx`,data:new Uint8Array(buf)});toast("備份已下載")}catch(e){if(e&&e.code!=="declined")toast("下載失敗："+(e.code||""))}
 }
-function applyGrade(){document.getElementById("semBtn").hidden=!S.isAdmin;document.getElementById("backupBtn").hidden=!S.isAdmin;document.getElementById("moveBtn").hidden=!S.isAdmin;document.querySelectorAll("#tabs a").forEach(a=>{const href=a.getAttribute("href");a.hidden=S.previewStudent||(ADMIN_TABS.includes(href.slice(1))&&!S.isAdmin)||(!S.isAdmin&&!S.lockGrade)||(S.grade==="all"&&!ADMIN_TABS.includes(href.slice(1)))});
+function applyGrade(){document.getElementById("semBtn").hidden=!S.isAdmin;document.getElementById("backupBtn").hidden=!S.isAdmin;document.getElementById("moveBtn").hidden=!S.isAdmin;document.querySelectorAll("#tabs a").forEach(a=>{const href=a.getAttribute("href");a.hidden=S.previewStudent||(ADMIN_TABS.includes(href.slice(1))&&!S.isAdmin)||(!S.isAdmin&&!S.lockGrade)||(S.grade==="all"&&!ALL_TABS_OK.includes(href.slice(1)))});
   document.querySelectorAll(".gradesw [data-grade]").forEach(b=>{b.hidden=S.previewStudent||(!S.isAdmin&&b.dataset.grade!==S.lockGrade)});
-  if(S.grade==="all"&&!ADMIN_TABS.includes(S.tab)){S.tab="finance";try{history.replaceState(null,"","#finance")}catch(e){}}
+  if(S.grade==="all"&&!ALL_TABS_OK.includes(S.tab)){S.tab="finance";try{history.replaceState(null,"","#finance")}catch(e){}}
   document.querySelectorAll("#tabs a").forEach(a=>a.setAttribute("aria-current",a.getAttribute("href")==="#"+S.tab?"page":"false"));document.querySelectorAll("[data-grade]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.grade===S.grade)));
   const bl=document.getElementById("brandLoc");if(bl)bl.textContent=S.grade==="all"?"七樓・地下室・六樓":curLocs().map(locName).join("・");}
 document.addEventListener("click",e=>{const b=e.target.closest("[data-grade]");if(!b)return;if(!S.isAdmin)return;S.grade=b.dataset.grade;try{localStorage.setItem("grade",S.grade)}catch(err){}applyGrade();render()});
@@ -610,6 +619,25 @@ document.addEventListener("click",e=>{const c=e.target.closest&&e.target.closest
 /* 密碼欄位：按「顯示」看看有沒有打錯，再按一次「隱藏」 */
 document.addEventListener("click",e=>{const b=e.target.closest&&e.target.closest("[data-pw]");if(!b)return;e.preventDefault();const i=document.getElementById(b.dataset.pw);if(!i)return;
   const show=i.type==="password";i.type=show?"text":"password";b.textContent=show?"隱藏":"顯示";b.setAttribute("aria-label",show?"隱藏驗證碼":"顯示驗證碼，確認有沒有打錯");i.focus()});
+/* ---------- 計算機：點錢用 ---------- */
+const DENOMS=[[1000,"張"],[500,"張"],[200,"張"],[100,"張"],[50,"個"],[10,"個"],[5,"個"],[1,"個"]];
+function calcState(){if(!S.calc){try{S.calc=JSON.parse(localStorage.getItem("calc")||"{}")||{}}catch(e){S.calc={}}}return S.calc}
+function calcSave(){try{localStorage.setItem("calc",JSON.stringify(S.calc||{}))}catch(e){}}
+function calcTotal(){const c=calcState();return DENOMS.reduce((a,[d])=>a+d*(Number(c[d])||0),0)}
+function calcRefresh(){const c=calcState();for(const [d] of DENOMS){const el=document.getElementById("cs-"+d);if(el)el.textContent=money(d*(Number(c[d])||0))}const t=document.getElementById("calcTot");if(t)t.textContent=money(calcTotal())}
+function viewCalc(){const c=calcState();
+  let h=`<div class="sechead"><h2>計算機</h2><p>點錢用：輸入每種鈔票、硬幣的數量，會自動算出總金額。數字會留在這支手機上，算完可以按「全部清除」。</p></div>`;
+  h+=`<div class="panel calcbox">${DENOMS.map(([d,u])=>`<div class="calcrow"><div class="cd">${d} 元</div>
+    <button type="button" class="np-b" data-calc="${d}" data-step="-1" aria-label="${d} 元減 1">−</button>
+    <input id="calc-${d}" data-calcin="${d}" type="number" inputmode="numeric" min="0" value="${Number(c[d])||""}" placeholder="0" aria-label="${d} 元幾${u}">
+    <button type="button" class="np-b" data-calc="${d}" data-step="1" aria-label="${d} 元加 1">＋</button>
+    <div class="cu">${u}</div><div class="cs num" id="cs-${d}">${money(d*(Number(c[d])||0))}</div></div>`).join("")}
+    <div class="calctot"><span>總金額</span><b class="num" id="calcTot">${money(calcTotal())}</b></div>
+    <div class="form-inline"><button class="btn pri" data-act="calcCopy">複製結果</button><button class="btn ghost danger" data-act="calcClear">全部清除</button></div></div>`;
+  return h}
+function calcSet(d,v){const c=calcState();v=Math.max(0,Math.floor(Number(v)||0));if(v)c[d]=v;else delete c[d];calcSave();calcRefresh()}
+document.addEventListener("input",e=>{const t=e.target;if(t.dataset&&t.dataset.calcin){calcSet(t.dataset.calcin,t.value)}});
+document.addEventListener("click",e=>{const b=e.target.closest&&e.target.closest("[data-calc]");if(!b)return;const d=b.dataset.calc,c=calcState();const v=Math.max(0,(Number(c[d])||0)+Number(b.dataset.step));calcSet(d,v);const i=document.getElementById("calc-"+d);if(i)i.value=v||""});
 /* ---------- 畫面放大縮小 ---------- */
 function setZoom(z){z=Math.max(.7,Math.min(1.6,Math.round(z*10)/10));try{localStorage.setItem("zoom",String(z))}catch(e){}
   const mn=document.getElementById("main");if(mn)mn.style.zoom=z;const hd=document.querySelector("header.top");if(hd)hd.style.zoom=z;const v=document.getElementById("zoomVal");if(v)v.textContent=Math.round(z*100)+"%"}
@@ -634,6 +662,7 @@ const GUIDE={
     {tab:"finance",sel:TL("finance"),h:"財務報表",x:"看收入、奉獻款、進貨支出和結餘，也可以下載成 Excel。"},
     {tab:"semester",sel:"#semTab",h:"學期報表",x:"每學期的資料都留著：選「2026秋」「2027春」等學期，看整學期的收支、品項銷售、學員點心費，也可以下載。點心服事者看不到以前學期的資料。"},
     {tab:"access",sel:"#accessTab",h:"權限設定",x:"核准點心服事者的申請，也可以從學員名單直接指定。"},
+    {tab:"calc",sel:TL("calc"),h:"計算機",x:"點錢時用：輸入 1000 元幾張、500 元幾張……1 元幾個，會自動算出總金額，也可以複製結果。"},
     {sel:"#semBtn, .weekbox",h:"學期設定、備份",x:"「學期設定」設定每學期的起訖日期；「備份全部資料」可以下載一份完整備份。"},
     {sel:"#zoombar",h:"放大縮小、再看教學",x:"字太小就按 A＋，太大按 A−。想再看一次教學，按「教學」。"}]},
   helper:{t:"點心服事者教學",s:[
@@ -643,6 +672,7 @@ const GUIDE={
     {tab:"weekly",sel:TL("weekly"),h:"每週登記表",x:"點學員名字就能幫他畫記；收到錢後勾選「已付款」。"},
     {tab:"weekly",sel:'[data-act="copyUnpaid"][data-mode="names"], '+TL("weekly"),h:"複製還沒繳費的人",x:"按「複製所有人名」，貼到 LINE 提醒大家繳費。"},
     {tab:"ranking",sel:TL("ranking"),h:"暢銷與未售出",x:"看哪些賣得好、哪些沒賣出、哪些快過期。"},
+    {tab:"calc",sel:TL("calc"),h:"計算機",x:"點錢時用：輸入 1000 元幾張、500 元幾張……1 元幾個，會自動算出總金額，也可以複製結果。"},
     {sel:"#zoombar",h:"放大縮小、再看教學",x:"字太小就按 A＋，太大按 A−。想再看一次教學，按「教學」。"}]},
   student:{t:"學員教學",s:[
     {sel:"#lk-q",h:"查詢我的點心費",x:"在這裡輸入你的學號或名字，按「查詢」，就能看到這週拿了哪些點心、要付多少、有沒有付清。"},
@@ -702,6 +732,7 @@ function render(){
   else if(S.tab==="ranking") h+=viewRanking();
   else if(S.tab==="finance") h+=viewFinance();
   else if(S.tab==="semester") h+=viewSemReport();
+  else if(S.tab==="calc") h+=viewCalc();
   else h+=viewWeekly();
   m.innerHTML=`<div class="sec">${h}</div>`;
   if(focusId){const el=document.getElementById(focusId);if(el){if(gridVal!=null)el.value=gridVal;el.focus();if(gridVal!=null&&el.select)el.select()}}
@@ -1382,6 +1413,8 @@ document.addEventListener("click",async e=>{
   else if(act==="exportBill")exportBill();
   else if(act==="exportFin")exportFin();
   else if(act==="exportSem")exportSem();
+  else if(act==="calcClear"){if(confirm("要清除全部數量嗎？")){S.calc={};calcSave();render()}}
+  else if(act==="calcCopy"){const c=calcState();const L=DENOMS.filter(([d])=>Number(c[d])).map(([d,u])=>`${d} 元 × ${c[d]} ${u} = ${money(d*c[d])}`);copyText(`點錢結果（${weekLabel(S.weekKey)}）\n`+(L.join("\n")||"（沒有輸入）")+`\n總金額：${money(calcTotal())}`)}
   else if(act==="showCode"){S.showCodeForm=true;render()}
   else if(act==="cancelCode"){S.showCodeForm=false;render()}
   else if(act==="saveCode")await saveNewCode();
