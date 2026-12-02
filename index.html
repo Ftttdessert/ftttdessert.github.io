@@ -354,7 +354,8 @@ function locTotalIn(w,prevW,pid,lk){const r=rawStock(w,pid,lk);if(r.buy==null&&r
   const o=r.open!=null?Number(r.open):(endOf(rawStock(prevW,pid,lk))||0),av=o+Number(r.recv||0)+Number(r.recv2||0),sold=r.close!=null?av-Number(r.close):0;
   return Number(r.buy||0)+av-sold}
 function storeLeft(pid,lk){const W=(S.allWeeks||[]).filter(w=>w.key&&w.key<S.weekKey).sort((a,b)=>a.key.localeCompare(b.key));W.push({key:S.weekKey,stock:(S.week&&S.week.stock)||{}});
-  let last=null,prev=null;for(const w of W){const t=locTotalIn(w,w.key===S.weekKey&&S.prevWeek?S.prevWeek:prev,pid,lk);if(t!=null)last=t;prev=w}return last}
+  let last=null,prev=null;if(!S.isAdmin&&S.carry){const c=(S.carry.total||{})[pid];if(c&&c[lk]!=null)last=Number(c[lk]);prev=carryWeek()}
+  for(const w of W){const t=locTotalIn(w,w.key===S.weekKey&&S.prevWeek?S.prevWeek:prev,pid,lk);if(t!=null)last=t;prev=w}return last}
 function buyLoc(p){return prodGrade(p)==="2"?"6F":"7F"}
 function locAvail(pid,lk){return (locOpen(pid,lk)||0)+locRecv(pid,lk)+locRecv2(pid,lk)}
 function stockInfo(pid){let open=0,recv=0,recv2=0,close=0,anyClose=false,complete=true;
@@ -402,7 +403,9 @@ function subscribeWeek(){
   if(!S.db){render();return}
   const key=S.weekKey;
   unWeek=S.db.doc("weeks/"+key).onSnapshot(snap=>{if(key!==S.weekKey)return;S.weekExists=snap.exists;S.week=snap.exists?snap.data():null;render()},e=>console.error(e));
-  S.db.doc("weeks/"+addDays(key,-7)).get().then(s=>{if(key!==S.weekKey)return;S.prevWeek=s.exists?s.data():null;render()}).catch(()=>{});
+  const pk=addDays(key,-7),fl=weekFloor();
+  if(fl&&pk<fl){S.prevWeek=carryWeek();render()}
+  else S.db.doc("weeks/"+pk).get().then(s=>{if(key!==S.weekKey)return;S.prevWeek=s.exists?s.data():null;render()}).catch(()=>{});
   render();
 }
 function todaySem(){return semOf(ymd(mondayOf(new Date())))}
@@ -429,6 +432,50 @@ function clampWeek(){const f=weekFloor();if(f&&S.weekKey<f){S.weekKey=f;subscrib
 function semList(){const L=S.semesters.map(x=>({id:x.id,name:semLabel(x),start:x.start,end:x.end}));
   for(const w of (S.allWeeks||[])){if(!w.key||L.some(x=>inSem(x,w.key)))continue;const r=autoSemRange(addDays(w.key,3));const nm=autoSemName(r.start);if(!L.some(x=>x.id==="auto-"+nm))L.push({id:"auto-"+nm,name:nm,start:r.start,end:r.end,auto:true})}
   return L.sort((a,b)=>a.start.localeCompare(b.start))}
+/* ---------- 不是管理者：只讀本學期的週次（資料庫也只開放這些） ---------- */
+let semWeekUnsubs=[],semWeekFloorKey=null;
+function subscribeSemWeeks(){if(S.isAdmin||!S.db)return;const fl=weekFloor();if(!fl||fl===semWeekFloorKey)return;semWeekFloorKey=fl;
+  semWeekUnsubs.forEach(u=>{try{u()}catch(e){}});semWeekUnsubs=[];const got={};S.allWeeks=[];
+  const last=ymd(mondayOf(new Date()));for(let k=fl;k<=last;k=addDays(k,7)){const key=k;
+    semWeekUnsubs.push(S.db.doc("weeks/"+key).onSnapshot(s=>{if(s.exists)got[key]=Object.assign({key},s.data());else delete got[key];S.allWeeks=Object.values(got);S.weeksLoaded=true;render()},()=>{}))}}
+function carryWeek(){const c=S.carry;if(!c||!c.end)return null;const st={};for(const [pid,m] of Object.entries(c.end))for(const [lk,v] of Object.entries(m||{})){(st[pid]=st[pid]||{})[lk]={close:v}}return {stock:st}}
+/* 管理者：把「上學期最後一週」的盤點數和總庫存，存成新學期第一週要接續的數字（只有數字，沒有畫記和金額） */
+function curSemFloor(){const cur=todaySem()||autoSemRange(ymd(new Date()));return ymd(mondayOf(parseYmd(cur.start)))}
+let carryTimer=null;function scheduleCarry(){clearTimeout(carryTimer);carryTimer=setTimeout(writeCarry,2500)}
+async function writeCarry(){if(!S.isAdmin||!S.db||!S.weeksLoaded||!S.semLoaded)return;const fl=curSemFloor(),key=addDays(fl,-7);
+  const W=(S.allWeeks||[]).filter(w=>w.key&&w.key<=key).sort((a,b)=>a.key.localeCompare(b.key));const end={},total={};
+  for(const p of S.products)for(const [lk] of LOCS){let last=null,prev=null,e=null;for(const w of W){const t=locTotalIn(w,prev,p.id,lk);if(t!=null)last=t;if(w.key===key){const r=rawStock(w,p.id,lk);e=endOf(r);if(e==null&&r.open==null){const pe=endOf(rawStock(prev,p.id,lk));if(pe!=null&&(r.recv!=null||r.recv2!=null))e=pe+Number(r.recv||0)+Number(r.recv2||0)}}prev=w}
+    if(e!=null)(end[p.id]=end[p.id]||{})[lk]=e;if(last!=null)(total[p.id]=total[p.id]||{})[lk]=last}
+  const data={key,floor:fl,end,total};const sig=JSON.stringify(data);if(sig===S.carrySig)return;S.carrySig=sig;
+  try{await S.db.doc("settings/carry").set(data);const wf=await S.db.doc("settings/weekFloor").get();if(!wf.exists||wf.data().key!==fl)await S.db.doc("settings/weekFloor").set({key:fl})}catch(e){console.warn("carry",e)}}
+/* ---------- 管理者驗證碼：每學期開始問要不要換 ---------- */
+async function sha256hex(t){const b=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(t));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join("")}
+function curSemName(){const cur=todaySem();return cur?semLabel(cur):autoSemName(ymd(new Date()))}
+let askedCodeShown=false;
+function maybeAskCode(){if(!S.isAdmin||!S.mgrLoaded||!S.semLoaded||askedCodeShown)return;const nm=curSemName();const m=S.mgrCode||{};
+  if(!m.askedSem){S.db.doc("secret/managerCode").set({askedSem:nm},{merge:true}).catch(()=>{});return}
+  if(m.askedSem===nm)return;askedCodeShown=true;
+  const root=document.createElement("div");root.id="askCode";root.innerHTML=`<div class="np-bg"><div class="np" role="dialog" aria-modal="true" aria-label="新學期">
+    <div class="np-h"><b>新學期「${esc(nm)}」開始了</b><span>要不要更新管理者驗證碼？</span></div>
+    <p class="muted" style="margin:0;font-size:14px">更新後，大家要用新的驗證碼才能用「管理者登入」。不更新就沿用原本的。</p>
+    <div class="np-act"><button type="button" class="btn" id="askNo">這學期不用更新</button><button type="button" class="btn pri" id="askYes">現在更新</button></div></div></div>`;
+  document.body.appendChild(root);
+  document.getElementById("askNo").onclick=async()=>{root.remove();try{await S.db.doc("secret/managerCode").set({askedSem:nm},{merge:true});toast("好的，這學期沿用原本的驗證碼")}catch(e){handleWriteErr(e)}};
+  document.getElementById("askYes").onclick=()=>{root.remove();S.showCodeForm=true;location.hash="access";render();setTimeout(()=>{const el=document.getElementById("newCode");if(el){el.scrollIntoView({block:"center"});el.focus()}},300)}}
+async function saveNewCode(){const a=(document.getElementById("newCode").value||"").replace(/\s+/g,"").toLowerCase(),b=(document.getElementById("newCode2").value||"").replace(/\s+/g,"").toLowerCase();
+  const msg=document.getElementById("codeMsg");if(a.length<6){msg.textContent="驗證碼至少要 6 個字。";return}if(a!==b){msg.textContent="兩次輸入的不一樣，請再確認。";return}
+  const kick=document.getElementById("codeKick").checked;
+  try{await S.db.doc("secret/managerCode").set({hash:await sha256hex(a),askedSem:curSemName(),updatedAt:new Date().toISOString()},{merge:true});
+    let n=0;if(kick){const L=await S.db.collection("managers").get();for(const d of L.docs){if(d.id===S.me)continue;try{await S.db.doc("managers/"+d.id).delete();n++}catch(e){}}}
+    S.showCodeForm=false;render();toast(`管理者驗證碼已更新${n?`，${n} 台裝置要重新輸入`:""}`)}catch(e){handleWriteErr(e)}}
+function codePanel(){const m=S.mgrCode||{};const when=m.updatedAt?new Date(m.updatedAt).toLocaleDateString("zh-TW"):"";
+  return `<div class="panel" style="display:flex;flex-direction:column;gap:8px"><h3>管理者驗證碼</h3>
+    <p class="muted" style="margin:0;font-size:13px">管理者登入時要輸入「FTTT」和這組驗證碼（不分大小寫）。每學期開始時會問你要不要更新。${when?`上次更新：${esc(when)}。`:""}</p>
+    ${S.showCodeForm?`<div class="form-inline"><input id="newCode" type="text" placeholder="新的驗證碼（至少 6 個字）" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" style="font-size:16px">
+      <input id="newCode2" type="text" placeholder="再輸入一次" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" style="font-size:16px"></div>
+      <label style="font-size:14px"><input type="checkbox" id="codeKick" checked> 其他已用舊驗證碼登入的裝置，都要重新輸入新的驗證碼</label>
+      <div class="form-inline"><button class="btn pri" data-act="saveCode">儲存新的驗證碼</button><button class="btn" data-act="cancelCode">取消</button></div><div id="codeMsg" class="diff-bad" style="font-size:13px"></div>`
+      :`<div><button class="btn" data-act="showCode">更新管理者驗證碼</button></div>`}</div>`}
 function updateWeekLabel(){const el=document.getElementById("wkLabel");if(!el)return;const sem=semOf(S.weekKey);
   el.textContent=(sem?`${sem.name||"本學期"} 第 ${semWeekNo(sem,S.weekKey)} 週・`:"")+weekLabel(S.weekKey)+(S.weekKey===ymd(mondayOf(new Date()))?"・本週":"")}
 function openSemModal(){S.semDraft=S.semesters.map(x=>Object.assign({},x));if(!S.semDraft.length)S.semDraft.push({id:"s"+Date.now().toString(36),name:"",start:"",end:""});renderSemModal()}
@@ -747,7 +794,7 @@ function viewSpecial(){
     S.pickedProd=S.pickedProd||new Set();const npp=all.filter(p=>S.pickedProd.has(p.id)).length;
     h+=npp?`<div class="panel form-inline" style="position:sticky;top:calc(env(safe-area-inset-top,0px) + 96px);z-index:3"><b>已選 ${npp} 項</b>
       ${S.confirmBulkProd?`<span class="diff-bad">${S.confirmBulkProd==="merge"?`把這 ${npp} 項合併成一項（留下最近貼上的那一個，畫記、點貨會搬過去）？`:`確定刪除這 ${npp} 項？${all.some(p=>S.pickedProd.has(p.id)&&prodUsed(p.id))?"其中有畫記紀錄的，刪除後不再計費。":""}`}</span><button class="btn sm danger" data-act="pickProdYes">確定</button><button class="btn sm" data-act="pickProdNo">取消</button>`
-        :`<button class="btn sm ghost danger" data-act="pickProdDel">刪除所選</button><button class="btn sm" data-act="pickProdOff">停售所選</button>${npp>1?`<button class="btn sm pri" data-act="pickProdMerge">合併所選</button>`:""}<button class="btn sm ghost" data-act="pickProdClear">取消勾選</button>`}</div>`
+        :`<button class="btn sm ghost danger" data-act="pickProdDel">刪除所選</button><button class="btn sm" data-act="pickProdOff">停售所選</button>${npp>1&&S.isAdmin?`<button class="btn sm pri" data-act="pickProdMerge">合併所選</button>`:""}<button class="btn sm ghost" data-act="pickProdClear">取消勾選</button>`}</div>`
       :`<p class="muted" style="margin:0;font-size:13px">勾選左邊的方框，可以一次刪除、停售多項；名字寫法不同但其實是同一樣的（例如錯字），勾起來按「合併所選」，數字會一起搬過去。</p>`;
     h+=`<div class="tablebox"><table><thead><tr><th><input type="checkbox" data-pickprodall="1" aria-label="全選" ${npp&&npp===all.length?"checked":""}></th><th>品名</th><th>有效日期</th><th class="r">原價</th><th>特價</th><th class="r">特價價格</th><th class="r">目前售價</th><th>狀態</th><th></th></tr></thead><tbody>`;
     for(const p of all){
@@ -1061,6 +1108,7 @@ function viewAccess(){
     <p class="muted" style="margin:0;font-size:13px">他們現在打開頁面只會看到學員查詢。繼續服事的按「續用」；不再服事的可以不用管，或按「全部清除」整理名單。</p>
     <div class="tablebox"><table><tbody>${old.map(id=>helperRow(id,true)).join("")}</tbody></table></div>
     <div class="form-inline">${S.confirmClear?`<span>確定要清除這 ${old.length} 位嗎？</span><button class="btn sm danger" data-act="clearOldYes">確定清除</button><button class="btn sm" data-act="clearOldNo">取消</button>`:`<button class="btn sm pri" data-act="renewAll">全部續用</button><button class="btn sm ghost danger" data-act="clearOld">全部清除</button>`}</div></div>`;
+  h+=codePanel();
   const myEm=myEmail(), OL=ownerEmails();
   h+=`<div class="panel" style="display:flex;flex-direction:column;gap:8px"><h3>負責人信箱</h3>
     <p class="muted" style="margin:0;font-size:13px">負責人可以看財務報表、管理權限和學期。要換人：先「新增負責人」，請對方用那個信箱按「用 Google 帳號登入」，確認可以用之後，再把舊的移除。</p>
@@ -1336,6 +1384,9 @@ document.addEventListener("click",async e=>{
   else if(act==="exportBill")exportBill();
   else if(act==="exportFin")exportFin();
   else if(act==="exportSem")exportSem();
+  else if(act==="showCode"){S.showCodeForm=true;render()}
+  else if(act==="cancelCode"){S.showCodeForm=false;render()}
+  else if(act==="saveCode")await saveNewCode();
   else if(act==="repSem"){S.repSem=a.dataset.id;render()}
   else if(act==="gotoWeek"){S.weekKey=a.dataset.k;subscribeWeek();location.hash=S.grade==="all"?"finance":"receive";window.scrollTo(0,0)}
   else if(act==="semClose")closeSemModal();
@@ -1472,7 +1523,7 @@ async function mergeProductInto(K,D){
 let dedupeBusy=false,dedupeTimer=null;
 function scheduleDedupe(){clearTimeout(dedupeTimer);dedupeTimer=setTimeout(()=>dedupeProducts(),3000)}
 async function dedupeProducts(){
-  if(dedupeBusy||!S.db||!S.weeksLoaded||!(S.isAdmin||S.lockGrade)||!S.canWrite)return 0;
+  if(dedupeBusy||!S.db||!S.weeksLoaded||!S.isAdmin||!S.canWrite)return 0;
   const G={};
   for(const p of S.products){let k=prodKey(p.name);if(!k)continue;k=prodGrade(p)+"|"+k;(G[k]=G[k]||[]).push(p)}
   const dups=Object.values(G).filter(g=>g.length>1);if(!dups.length)return 0;
@@ -1617,8 +1668,10 @@ async function boot(){
   let got=0;const done=()=>{if(++got>=2&&!S.ready){clearTimeout(timer);S.ready=true;readHash()}else if(S.ready)render()};
   db.collection("products").onSnapshot(s=>{S.products=s.docs.map(d=>Object.assign({id:d.id},d.data()));done();scheduleDedupe()},e=>{console.error(e);done()});
   db.collection("students").onSnapshot(s=>{S.students=s.docs.map(d=>Object.assign({id:d.id},d.data()));done();scheduleRosterKeys()},e=>{console.error(e);done()});
-  db.collection("weeks").onSnapshot(s=>{S.allWeeks=s.docs.map(d=>Object.assign({key:d.id},d.data()));if(!S.weeksLoaded){S.weeksLoaded=true;scheduleDedupe()}render()},e=>console.error(e));
-  db.doc("settings/semesters").onSnapshot(s=>{S.semesters=((s.exists&&s.data().list)||[]).filter(x=>x&&x.start&&x.end).sort((a,b)=>a.start.localeCompare(b.start));S.semLoaded=true;updateWeekLabel();applyAccess();render()},()=>{S.semLoaded=true;render()});
+  if(S.isAdmin)db.collection("weeks").onSnapshot(s=>{S.allWeeks=s.docs.map(d=>Object.assign({key:d.id},d.data()));if(!S.weeksLoaded){S.weeksLoaded=true;scheduleDedupe()}scheduleCarry();render()},e=>console.error(e));
+  else{subscribeSemWeeks();db.doc("settings/carry").onSnapshot(s=>{S.carry=s.exists?s.data():null;const fl=weekFloor();if(fl&&addDays(S.weekKey,-7)<fl)S.prevWeek=carryWeek();render()},()=>{})}
+  if(S.isAdmin)db.doc("secret/managerCode").onSnapshot(s=>{S.mgrCode=s.exists?s.data():{};S.mgrLoaded=true;maybeAskCode();render()},()=>{});
+  db.doc("settings/semesters").onSnapshot(s=>{S.semesters=((s.exists&&s.data().list)||[]).filter(x=>x&&x.start&&x.end).sort((a,b)=>a.start.localeCompare(b.start));S.semLoaded=true;updateWeekLabel();applyAccess();if(S.isAdmin){scheduleCarry();maybeAskCode()}else subscribeSemWeeks();render()},()=>{S.semLoaded=true;render()});
   try{S.lookupQ=localStorage.getItem("lookupQ")||""}catch(e){}
   db.doc("access/helpers").onSnapshot(s=>{S.access=(s.exists&&s.data().map)||{};S.accessKeys=(s.exists&&s.data().keys)||{};S.accessLoaded=true;applyAccess();render();scheduleRosterKeys()},e=>{console.error(e);S.accessLoaded=true;render()});
   db.collection("requests").onSnapshot(s=>{S.requests=s.docs.map(d=>Object.assign({id:d.id},d.data()));render()},()=>{});
