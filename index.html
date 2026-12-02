@@ -218,6 +218,7 @@ table.recv input.cell[readonly]{cursor:pointer;caret-color:transparent}
 .recvbox thead tr:nth-child(2) th{top:var(--rh1,34px)}
 .recvbox thead th.stick{left:0;z-index:4}
 table.recv .buycol{background:var(--accent-soft)}
+table.recv .finalcol{background:var(--sale-soft)}
 .semchips{display:flex;gap:8px;flex-wrap:wrap}.semchips button{border:1px solid var(--line);background:var(--paper);color:var(--ink);border-radius:999px;padding:8px 16px;font:inherit;font-weight:700;cursor:pointer;min-height:40px}
 .semchips button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink);border-color:transparent}
 .recvbox input.cell::placeholder{color:var(--muted);opacity:.55;font-size:12px}
@@ -363,14 +364,18 @@ function inGrade(st){return S.grade==="all"||gradeOf(st)===S.grade}
 function gradeStudents(){return S.students.filter(inGrade)}
 function rawStock(wk,pid,lk){const s=((wk&&wk.stock)||{})[pid]||{};if(s[lk]&&typeof s[lk]==="object")return s[lk];if(s.open!=null||s.recv!=null||s.close!=null){const p=S.products.find(x=>x.id===pid);if(((p&&p.loc)||"7F")===lk)return s}return {}}
 function endOf(s){if(s.close!=null)return Number(s.close);if(s.open!=null||s.recv!=null||s.recv2!=null)return Number(s.open||0)+Number(s.recv||0)+Number(s.recv2||0);return null}
-function prevEnd(pid,lk){return endOf(rawStock(S.prevWeek,pid,lk))}
+/* 學期總盤點（倉庫＋架上全部）：填了就以這個數字為準，下學期從這裡開始 */
+function finalOf(w,pid){for(const [lk] of LOCS){const r=rawStock(w,pid,lk);if(r.final!=null)return {lk,v:Number(r.final)}}return null}
+function endOfP(w,pid,lk){const f=finalOf(w,pid);if(f)return lk===f.lk?f.v:0;return endOf(rawStock(w,pid,lk))}
+function isLastWeek(key){const sm=semOf(key)||autoSemRange(addDays(key,3));return sm.end>=key&&sm.end<=addDays(key,6)}
+function prevEnd(pid,lk){return endOfP(S.prevWeek,pid,lk)}
 function locOpen(pid,lk){const s=rawStock(S.week,pid,lk);return s.open!=null?Number(s.open):prevEnd(pid,lk)}
 function locRecv(pid,lk){return Number(rawStock(S.week,pid,lk).recv||0)}
 function locRecv2(pid,lk){return Number(rawStock(S.week,pid,lk).recv2||0)}
 function locClose(pid,lk){const c=rawStock(S.week,pid,lk).close;return c==null?null:Number(c)}
 /* 總庫存 ＝ 本週進貨 ＋ 上週盤點 ＋ 本週上架 ＋ 週間再上架 − 本週售出；這週還沒填的，接續顯示上一次的總庫存 */
-function locTotalIn(w,prevW,pid,lk){const r=rawStock(w,pid,lk);if(r.buy==null&&r.open==null&&r.recv==null&&r.recv2==null&&r.close==null)return null;
-  const o=r.open!=null?Number(r.open):(endOf(rawStock(prevW,pid,lk))||0),av=o+Number(r.recv||0)+Number(r.recv2||0),sold=r.close!=null?av-Number(r.close):0;
+function locTotalIn(w,prevW,pid,lk){const fz=finalOf(w,pid);if(fz)return lk===fz.lk?fz.v:0;const r=rawStock(w,pid,lk);if(r.buy==null&&r.open==null&&r.recv==null&&r.recv2==null&&r.close==null)return null;
+  const o=r.open!=null?Number(r.open):(endOfP(prevW,pid,lk)||0),av=o+Number(r.recv||0)+Number(r.recv2||0),sold=r.close!=null?av-Number(r.close):0;
   return Number(r.buy||0)+av-sold}
 function storeLeft(pid,lk){const W=(S.allWeeks||[]).filter(w=>w.key&&w.key<S.weekKey).sort((a,b)=>a.key.localeCompare(b.key));W.push({key:S.weekKey,stock:(S.week&&S.week.stock)||{}});
   let last=null,prev=null;if(!S.isAdmin&&S.carry){const c=(S.carry.total||{})[pid];if(c&&c[lk]!=null)last=Number(c[lk]);prev=carryWeek()}
@@ -464,7 +469,7 @@ function curSemFloor(){const cur=todaySem()||autoSemRange(ymd(new Date()));retur
 let carryTimer=null;function scheduleCarry(){clearTimeout(carryTimer);carryTimer=setTimeout(writeCarry,2500)}
 async function writeCarry(){if(!S.isAdmin||!S.db||!S.weeksLoaded||!S.semLoaded)return;const fl=curSemFloor(),key=addDays(fl,-7);
   const W=(S.allWeeks||[]).filter(w=>w.key&&w.key<=key).sort((a,b)=>a.key.localeCompare(b.key));const end={},total={};
-  for(const p of S.products)for(const [lk] of LOCS){let last=null,prev=null,e=null;for(const w of W){const t=locTotalIn(w,prev,p.id,lk);if(t!=null)last=t;if(w.key===key){const r=rawStock(w,p.id,lk);e=endOf(r);if(e==null&&r.open==null){const pe=endOf(rawStock(prev,p.id,lk));if(pe!=null&&(r.recv!=null||r.recv2!=null))e=pe+Number(r.recv||0)+Number(r.recv2||0)}}prev=w}
+  for(const p of S.products)for(const [lk] of LOCS){let last=null,prev=null,e=null;for(const w of W){const t=locTotalIn(w,prev,p.id,lk);if(t!=null)last=t;if(w.key===key){const r=rawStock(w,p.id,lk);e=endOfP(w,p.id,lk);if(e==null&&r.open==null){const pe=endOfP(prev,p.id,lk);if(pe!=null&&(r.recv!=null||r.recv2!=null))e=pe+Number(r.recv||0)+Number(r.recv2||0)}}prev=w}
     if(e!=null)(end[p.id]=end[p.id]||{})[lk]=e;if(last!=null)(total[p.id]=total[p.id]||{})[lk]=last}
   const data={key,floor:fl,end,total};const sig=JSON.stringify(data);if(sig===S.carrySig)return;S.carrySig=sig;
   try{await S.db.doc("settings/carry").set(data);const wf=await S.db.doc("settings/weekFloor").get();if(!wf.exists||wf.data().key!==fl)await S.db.doc("settings/weekFloor").set({key:fl})}catch(e){console.warn("carry",e)}}
@@ -604,9 +609,11 @@ const NP_LABEL={buy:"本週進貨",open:"上週盤點",recv:"本週上架",recv2
 function openPad(cell){const pid=cell.dataset.pid,lk=cell.dataset.lk||"7F",fld=cell.dataset.stock,p=S.products.find(x=>x.id===pid);if(!p)return;cell.blur();
   let root=document.getElementById("npRoot");if(!root){root=document.createElement("div");root.id="npRoot";document.body.appendChild(root)}
   const isBuy=!!cell.dataset.buyall,raw=rawStock(S.week,pid,lk),auto=fld==="open"&&raw.open==null?prevEnd(pid,lk):null;
-  let v=isBuy?curLocs().reduce((a,l)=>a+Number(rawStock(S.week,pid,l).buy||0),0):(raw[fld]!=null?Number(raw[fld]):(auto!=null?auto:0));
+  const anyF=isBuy&&curLocs().some(l=>rawStock(S.week,pid,l)[fld]!=null);
+  let v=isBuy?(anyF||fld!=="final"?curLocs().reduce((a,l)=>a+Number(rawStock(S.week,pid,l)[fld]||0),0):curLocs().reduce((a,l)=>a+(storeLeft(pid,l)||0),0)):(raw[fld]!=null?Number(raw[fld]):(auto!=null?auto:0));
   root.innerHTML=`<div class="np-bg" id="npBg"><div class="np" role="dialog" aria-modal="true" aria-label="輸入數量">
-    <div class="np-h"><b>${esc(p.name)}</b><span>${isBuy?"本週進貨":esc(locName(lk))+"・"+(NP_LABEL[fld]||"")}</span></div>
+    <div class="np-h"><b>${esc(p.name)}</b><span>${isBuy?(fld==="final"?"學期總盤點（倉庫＋架上全部）":"本週進貨"):esc(locName(lk))+"・"+(NP_LABEL[fld]||"")}</span></div>
+    ${isBuy&&fld==="final"&&!anyF?`<p class="muted" style="margin:0;font-size:13px">先帶入目前的總庫存，請照實際點到的數量修改。</p>`:""}
     ${auto!=null?`<p class="muted" style="margin:0;font-size:13px">灰色自動帶入的是 ${auto}，不用改就直接按「確定」。</p>`:""}
     <div class="np-row"><button type="button" class="np-b" data-np="-10">−10</button><button type="button" class="np-b" data-np="-1">−1</button>
       <input id="npVal" type="number" inputmode="numeric" value="${v}" aria-label="數量"><button type="button" class="np-b" data-np="1">＋1</button><button type="button" class="np-b" data-np="10">＋10</button></div>
@@ -614,11 +621,11 @@ function openPad(cell){const pid=cell.dataset.pid,lk=cell.dataset.lk||"7F",fld=c
   const inp=document.getElementById("npVal");const cur=()=>{const n=Number(inp.value);return isFinite(n)?n:0};
   root.querySelectorAll("[data-np]").forEach(b=>b.onclick=()=>{inp.value=Math.max(0,cur()+Number(b.dataset.np))});
   const close=()=>{root.innerHTML=""};
-  const save=async val=>{close();if(isBuy){const m={};for(const l of curLocs())if(l!==lk&&rawStock(S.week,pid,l).buy!=null)m[l]={buy:null};m[lk]={buy:val};await weekUpdate({stock:{[pid]:m}})}else await weekUpdate({stock:{[pid]:{[lk]:{[fld]:val}}}})};
+  const save=async val=>{close();if(isBuy){const m={};for(const l of curLocs())if(l!==lk&&rawStock(S.week,pid,l)[fld]!=null)m[l]={[fld]:null};m[lk]={[fld]:val};await weekUpdate({stock:{[pid]:m}})}else await weekUpdate({stock:{[pid]:{[lk]:{[fld]:val}}}})};
   document.getElementById("npCancel").onclick=close;document.getElementById("npBg").onclick=e=>{if(e.target.id==="npBg")close()};
   document.getElementById("npClear").onclick=()=>save(null);
   document.getElementById("npOk").onclick=()=>save(inp.value===""?null:cur());
-  document.getElementById("npNext").onclick=async()=>{const all=[...document.querySelectorAll(isBuy?`table.recv input.cell[data-buyall]`:`table.recv input.cell[data-stock="${fld}"][data-lk="${lk}"]`)];const i=all.indexOf(cell);const nx=all[i+1];const nid=nx&&nx.id;
+  document.getElementById("npNext").onclick=async()=>{const all=[...document.querySelectorAll(isBuy?`table.recv input.cell[data-buyall][data-stock="${fld}"]`:`table.recv input.cell[data-stock="${fld}"][data-lk="${lk}"]`)];const i=all.indexOf(cell);const nx=all[i+1];const nid=nx&&nx.id;
     await save(inp.value===""?null:cur());if(nid)setTimeout(()=>{const el=document.getElementById(nid);if(el){el.scrollIntoView({block:"center",inline:"nearest"});openPad(el)}},250);else toast("已經是最後一項了")};
   inp.onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();document.getElementById("npNext").click()}else if(e.key==="Escape")close()};
   setTimeout(()=>{inp.focus();inp.select()},50)}
@@ -771,9 +778,11 @@ function viewReceive(){
   h+=sampleBanner();
   h+=`<p class="muted" style="margin:0;font-size:13px"><span style="display:inline-block;width:12px;height:12px;background:var(--bad-soft);border:1px solid var(--line);vertical-align:-1px"></span> 紅底＝30 天內到期或已過期　<span style="display:inline-block;width:12px;height:12px;background:var(--sale-soft);border:1px solid var(--line);vertical-align:-1px"></span> 黃底＝總庫存少於 30 個</p>`;
   const exp=ps.filter(p=>{const d=daysUntil(p.expiry);return d!=null&&d<30});
+  if(isLastWeek(S.weekKey)) h+=`<div class="notice" style="background:var(--sale-soft)"><b>這是本學期最後一週：</b>請在「學期總盤點」填每個品項<b>倉庫＋架上的全部數量</b>。填了以後，這週的總庫存就以總盤點為準，下學期第一週的「上週盤點」和總庫存也會從這個數字開始。</div>`;
   if(exp.length) h+=`<div class="notice ${exp.some(p=>daysUntil(p.expiry)<0)?"bad":""}"><b>30 天內到期／已過期：</b>${exp.map(p=>`${esc(p.name)}（${esc(p.expiry)}）`).join("、")}</div>`;
   if(!ps.length) return h+`<div class="empty">還沒有品項。到「品項與特價」新增，或用下方表單。</div>`+addProductForm();
-  const T={open:0,buy:0,recv:0,recv2:0,close:0,sold:0,stock:0,store:0,storeOn:false,due:0,diff:0,tally:0,tallyAmt:0};
+  const T={open:0,buy:0,recv:0,recv2:0,close:0,sold:0,stock:0,store:0,storeOn:false,due:0,diff:0,tally:0,tallyAmt:0,final:0};
+  const showFinal=isLastWeek(S.weekKey)||ps.some(p=>finalOf(S.week,p.id));
   let rows="";
   for(const p of ps){
     const si=stockInfo(p.id), pr=weekPrice(p), tc=tallyCount(p.id);
@@ -793,6 +802,7 @@ function viewReceive(){
     rows+=`<tr class="${rowCls(p)}">
       <td class="stick"><b>${esc(p.name)}</b> ${p.onSpecial?'<span class="tag sale">特價</span>':""} ${convTag(p)}<div class="muted" style="font-size:12px"><input class="date" type="date" id="exp-${pid}" data-exp="${pid}" value="${esc(p.expiry||"")}" title="有效日期（點一下可以改）">${p.expiry?`<button class="btn sm ghost xbtn" data-act="clearExp" data-pid="${pid}" title="清除有效日期" aria-label="清除有效日期">✕</button>`:""} ${expTag(p.expiry)}</div></td>
       <td class="r lb buycol"><input class="cell" type="number" inputmode="numeric" readonly id="buy-${pid}" data-stock="buy" data-buyall="1" data-lk="${buyLoc(p)}" data-pid="${pid}" value="${anyBuy?pBuy:""}" placeholder="進貨" title="本週進貨" aria-label="${esc(p.name)} 本週進貨"></td>
+      ${showFinal?(()=>{const fz=finalOf(S.week,p.id);if(fz)T.final+=fz.v;return `<td class="r finalcol"><input class="cell" type="number" inputmode="numeric" readonly id="final-${pid}" data-stock="final" data-buyall="1" data-lk="${fz?fz.lk:buyLoc(p)}" data-pid="${pid}" value="${fz?fz.v:""}" placeholder="總盤點" title="學期總盤點" aria-label="${esc(p.name)} 學期總盤點"></td>`})():""}
       ${locCells}
       <td class="r num lb">${si.open}</td><td class="r num">${si.recv||""}</td><td class="r num">${si.recv2||""}</td><td class="r num after"><b>${si.avail}</b></td><td class="r num">${si.close??'<span class="muted">—</span>'}</td>
       <td class="r num"><b>${si.sold??(si.partial?'<span class="tag sale">未點完</span>':'<span class="muted">—</span>')}</b></td>
@@ -806,10 +816,10 @@ function viewReceive(){
   }
   const sub=`<th class="r">上週盤點</th><th class="r">本週上架</th><th class="r">週間再上架</th><th class="r after">上架後庫存</th><th class="r">本週盤點</th>`;
   h+=`<p class="muted helptxt" style="margin:0;font-size:13px">表格往下滑時，上面的欄位名稱會一直留著；空白格裡的淡字也會提示要填什麼。</p><div class="tablebox recvbox"><table class="recv">
-    <thead><tr><th rowspan="2" class="stick">品項／有效日期</th><th rowspan="2" class="r lb buycol">本週進貨</th>${curLocs().map(lk=>`<th colspan="5" class="c lb loc">${locName(lk)}</th>`).join("")}<th colspan="7" class="c lb tot">${curLocs().length>1?"合計":"小計"}</th><th colspan="5" class="c lb">收費對帳</th></tr>
+    <thead><tr><th rowspan="2" class="stick">品項／有效日期</th><th rowspan="2" class="r lb buycol">本週進貨</th>${showFinal?'<th rowspan="2" class="r finalcol">學期總盤點</th>':""}${curLocs().map(lk=>`<th colspan="5" class="c lb loc">${locName(lk)}</th>`).join("")}<th colspan="7" class="c lb tot">${curLocs().length>1?"合計":"小計"}</th><th colspan="5" class="c lb">收費對帳</th></tr>
     <tr>${curLocs().map(()=>sub.replace('<th class="r">','<th class="r lb">')).join("")}<th class="r lb">上週盤點</th><th class="r">本週上架</th><th class="r">週間再上架</th><th class="r after">上架後庫存</th><th class="r">本週盤點</th><th class="r">售出</th><th class="r">總庫存</th><th class="r lb">單價</th><th class="r">應收（點貨）</th><th class="r">畫記數</th><th class="r">畫記金額</th><th class="r">畫記−售出</th></tr></thead>
     <tbody>${rows}</tbody>
-    <tfoot><tr><td class="stick">合計</td><td class="r num lb">${T.buy}</td><td colspan="${curLocs().length*5}" class="lb"></td><td class="r num lb">${T.open}</td><td class="r num">${T.recv}</td><td class="r num">${T.recv2}</td><td class="r num">${T.open+T.recv+T.recv2}</td><td class="r num">${T.close}</td><td class="r num">${T.sold}</td><td class="r num">${T.storeOn?T.store:"—"}</td><td class="lb"></td><td class="r num">${money(T.due)}</td><td class="r num">${T.tally}</td><td class="r num">${money(T.tallyAmt)}</td><td class="r num">${T.diff}</td></tr></tfoot>
+    <tfoot><tr><td class="stick">合計</td><td class="r num lb">${T.buy}</td>${showFinal?`<td class="r num">${T.final||""}</td>`:""}<td colspan="${curLocs().length*5}" class="lb"></td><td class="r num lb">${T.open}</td><td class="r num">${T.recv}</td><td class="r num">${T.recv2}</td><td class="r num">${T.open+T.recv+T.recv2}</td><td class="r num">${T.close}</td><td class="r num">${T.sold}</td><td class="r num">${T.storeOn?T.store:"—"}</td><td class="lb"></td><td class="r num">${money(T.due)}</td><td class="r num">${T.tally}</td><td class="r num">${money(T.tallyAmt)}</td><td class="r num">${T.diff}</td></tr></tfoot>
   </table></div>
   <p class="muted helptxt" style="margin:0;font-size:13px">「本週進貨」每個品項只有一格，不分樓層；「上週盤點」只有上週點貨剩下、在架上的數量；「上架後庫存」＝上週盤點＋本週上架＋週間再上架（架上的總數）；「總庫存」＝本週進貨＋上週盤點＋本週上架＋週間再上架−本週售出（這週還沒填就接續上一次）。「未點完」表示有一區還沒填本週盤點。「畫記−售出」為負數代表有人拿了沒畫記（少收）。標「1 畫記＝2 個」的品項（例如兩入一包的果凍），畫記 1 次會算售出 2 個；標「庫存單位不同」的品項（例如用罐、包點貨的鮮乳、咖啡），不跟畫記比對。這些設定在「品項與特價」的「庫存換算」。</p>`;
   h+=addProductForm();
@@ -1571,8 +1581,8 @@ function pickKeeper(g){const t=p=>String(p.pastedAt||p.createdAt||"");return g.s
 async function mergeProductInto(K,D){
   for(const w of (S.allWeeks||[])){if(!w.key)continue;const patch={};let any=false;
     const T=w.tallies||{};for(const sid of Object.keys(T)){const q=Number((T[sid]||{})[D.id]||0);if((T[sid]||{})[D.id]!=null){patch.tallies=patch.tallies||{};patch.tallies[sid]={[D.id]:null};if(q)patch.tallies[sid][K.id]=Number((T[sid]||{})[K.id]||0)+q;any=true}}
-    const m={};for(const [lk] of LOCS){const a=rawStock(w,D.id,lk);if(a.open==null&&a.buy==null&&a.recv==null&&a.recv2==null&&a.close==null)continue;const b=rawStock(w,K.id,lk);const o={};
-      for(const f of ["buy","open","recv","recv2","close"]){if(a[f]!=null||b[f]!=null)o[f]=(a[f]!=null&&b[f]!=null)?Number(a[f])+Number(b[f]):(b[f]!=null?Number(b[f]):Number(a[f]))}m[lk]=o}
+    const m={};for(const [lk] of LOCS){const a=rawStock(w,D.id,lk);if(a.open==null&&a.buy==null&&a.recv==null&&a.recv2==null&&a.close==null&&a.final==null)continue;const b=rawStock(w,K.id,lk);const o={};
+      for(const f of ["buy","open","recv","recv2","close","final"]){if(a[f]!=null||b[f]!=null)o[f]=(a[f]!=null&&b[f]!=null)?Number(a[f])+Number(b[f]):(b[f]!=null?Number(b[f]):Number(a[f]))}m[lk]=o}
     if(Object.keys(m).length){patch.stock={[K.id]:m,[D.id]:null};any=true}else if((w.stock||{})[D.id]!=null){patch.stock={[D.id]:null};any=true}
     if(w.prices&&w.prices[D.id]!=null){patch.prices={[D.id]:null};if(w.prices[K.id]==null)patch.prices[K.id]=w.prices[D.id];any=true}
     if(any)await S.db.doc("weeks/"+w.key).update(patch)}
