@@ -68,7 +68,7 @@
       <details class="g-owner" id="g-mgrbox"><summary style="cursor:pointer;font-weight:700">管理者登入</summary>
       <form id="g-mform" class="g-form" style="margin-top:10px">
         <input id="g-mname" placeholder="管理者名稱" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" required>
-        <input id="g-mcode" type="text" placeholder="管理者驗證碼" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" required>
+        <div class="pwwrap"><input id="g-mcode" type="password" placeholder="管理者驗證碼" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" required><button type="button" class="pweye" data-pw="g-mcode" aria-label="顯示驗證碼，確認有沒有打錯">顯示</button></div>
         <button class="btn pri g-big" type="submit">以管理者登入</button>
       </form></details>`);
     document.getElementById("g-sform").onsubmit = async ev => {
