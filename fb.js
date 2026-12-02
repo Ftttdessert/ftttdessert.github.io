@@ -9,9 +9,13 @@
   function msg(t, ok) { const m = document.getElementById("g-msg"); if (m) { m.textContent = t || ""; m.className = "g-msg" + (ok ? " ok" : ""); } }
 
   if (!window.firebase || !cfg.apiKey || /請貼上/.test(cfg.apiKey)) {
-    show(`<h1>點心室</h1><p>${window.firebase ? "還沒填 Firebase 設定。請打開 <b>firebase-config.js</b>，貼上 Firebase 主控台給你的設定（部署教學第 3 步）。" : "無法載入 Firebase 程式，請確認網路連線後重新整理。"}</p>`);
+    // 程式沒載完整（多半是剛更新、網路一時不穩）：先自動重新載入一次
+    let tried = false; try { tried = sessionStorage.getItem("fbRetry") === "1"; sessionStorage.setItem("fbRetry", "1"); } catch (e) { }
+    if (!tried) { show(`<h1>點心室</h1><p class="g-muted">正在載入新版本…</p>`); setTimeout(() => location.reload(), 800); return; }
+    show(`<h1>點心室</h1><p>App 沒有載入完整，請確認網路後按下面的按鈕。</p><button class="btn pri g-big" type="button" onclick="try{sessionStorage.removeItem('fbRetry')}catch(e){}location.reload()">重新整理</button>`);
     return;
   }
+  try { sessionStorage.removeItem("fbRetry"); } catch (e) { }
 
   firebase.initializeApp(cfg);
   const auth = firebase.auth();
