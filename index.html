@@ -204,6 +204,8 @@ table.recv input.cell[readonly]{cursor:pointer;caret-color:transparent}
 .recvbox thead tr:nth-child(2) th{top:var(--rh1,34px)}
 .recvbox thead th.stick{left:0;z-index:4}
 table.recv .buycol{background:var(--accent-soft)}
+.semchips{display:flex;gap:8px;flex-wrap:wrap}.semchips button{border:1px solid var(--line);background:var(--paper);color:var(--ink);border-radius:999px;padding:8px 16px;font:inherit;font-weight:700;cursor:pointer;min-height:40px}
+.semchips button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink);border-color:transparent}
 .recvbox input.cell::placeholder{color:var(--muted);opacity:.55;font-size:12px}
 .undobar{position:fixed;left:12px;right:12px;bottom:calc(64px + env(safe-area-inset-bottom,0px));z-index:16;margin:0 auto;max-width:460px;background:var(--ink);color:var(--paper);border-radius:12px;padding:10px 12px 10px 16px;display:flex;align-items:center;justify-content:space-between;gap:10px;box-shadow:0 4px 16px rgba(0,0,0,.3)}
 .undobar[hidden]{display:none}
@@ -265,6 +267,7 @@ html,body{margin:0}
       <a href="#ranking">暢銷與未售出</a>
       <a href="#weekly">每週登記表</a>
       <a href="#finance">財務報表</a>
+      <a href="#semester" id="semTab" hidden>學期報表</a>
       <a href="#access" id="accessTab" hidden>權限設定</a>
     </nav>
   </div>
@@ -386,8 +389,9 @@ function handleWriteErr(e){
 async function productSet(id,data){try{await S.db.doc("products/"+id).update(data)}catch(e){handleWriteErr(e)}}
 
 /* ---------- routing ---------- */
-const TABS=["receive","special","ranking","weekly","finance","access"];
-function readHash(){const h=location.hash.replace("#","");S.tab=TABS.includes(h)?h:"receive";if(S.grade==="all"&&S.tab!=="access")S.tab="finance";if((S.tab==="access"||S.tab==="finance")&&!S.isAdmin)S.tab="receive";document.querySelectorAll("#tabs a").forEach(a=>a.setAttribute("aria-current",a.getAttribute("href")==="#"+S.tab?"page":"false"));render()}
+const TABS=["receive","special","ranking","weekly","finance","semester","access"];
+const ADMIN_TABS=["finance","semester","access"];
+function readHash(){const h=location.hash.replace("#","");S.tab=TABS.includes(h)?h:"receive";if(S.grade==="all"&&!ADMIN_TABS.includes(S.tab))S.tab="finance";if(ADMIN_TABS.includes(S.tab)&&!S.isAdmin)S.tab="receive";document.querySelectorAll("#tabs a").forEach(a=>a.setAttribute("aria-current",a.getAttribute("href")==="#"+S.tab?"page":"false"));render()}
 window.addEventListener("hashchange",readHash);
 
 /* ---------- week switching ---------- */
@@ -407,13 +411,24 @@ function semName(id){const x=S.semesters.find(y=>y.id===id);return x?x.name:"之
 function grantEntry(g){const cur=todaySem();return cur?{grade:g,sem:cur.id}:{grade:g}}
 function applyAccess(){
   if(S.isAdmin){S.lockGrade=null}else{const mk=window.FB&&window.FB.memberKey;const a=S.access[S.me]||(mk&&S.accessKeys?S.accessKeys[mk]:null);S.lockGrade=accValid(a)?a.grade:null;if(S.lockGrade)S.grade=S.lockGrade}
-  if(!S.isAdmin&&(S.tab==="access"||S.tab==="finance"))S.tab="receive";
+  if(!S.isAdmin&&ADMIN_TABS.includes(S.tab))S.tab="receive";
+  clampWeek();
   applyGrade();
 }
 /* ---------- semesters ---------- */
 function semOf(key){const end=addDays(key,6);return S.semesters.find(x=>x.start&&x.end&&x.start<=end&&x.end>=key)||null}
 function semWeekNo(sem,key){const a=mondayOf(parseYmd(sem.start));return Math.floor((parseYmd(key)-a)/(7*86400000))+1}
 function inSem(sem,key){return !sem||(key>=ymd(mondayOf(parseYmd(sem.start)))&&key<=sem.end)}
+/* ---------- 學期：自動命名、點心服事者只看得到本學期 ---------- */
+function autoSemName(d){const y=Number(String(d).slice(0,4)),m=Number(String(d).slice(5,7));return m>=8?y+"秋":m===1?(y-1)+"秋":y+"春"}
+function autoSemRange(d){const y=Number(String(d).slice(0,4)),m=Number(String(d).slice(5,7));if(m>=8)return {start:y+"-08-01",end:(y+1)+"-01-31"};if(m===1)return {start:(y-1)+"-08-01",end:y+"-01-31"};return {start:y+"-02-01",end:y+"-07-31"}}
+function semLabel(x){return (x&&x.name)||autoSemName(x.start)}
+function weekFloor(){if(S.isAdmin)return null;const cur=todaySem()||autoSemRange(ymd(new Date()));return ymd(mondayOf(parseYmd(cur.start)))}
+function clampWeek(){const f=weekFloor();if(f&&S.weekKey<f){S.weekKey=f;subscribeWeek()}}
+/* 學期清單：學期設定裡的學期，再加上沒被涵蓋的週次自動分成「年＋秋／春」 */
+function semList(){const L=S.semesters.map(x=>({id:x.id,name:semLabel(x),start:x.start,end:x.end}));
+  for(const w of (S.allWeeks||[])){if(!w.key||L.some(x=>inSem(x,w.key)))continue;const r=autoSemRange(addDays(w.key,3));const nm=autoSemName(r.start);if(!L.some(x=>x.id==="auto-"+nm))L.push({id:"auto-"+nm,name:nm,start:r.start,end:r.end,auto:true})}
+  return L.sort((a,b)=>a.start.localeCompare(b.start))}
 function updateWeekLabel(){const el=document.getElementById("wkLabel");if(!el)return;const sem=semOf(S.weekKey);
   el.textContent=(sem?`${sem.name||"本學期"} 第 ${semWeekNo(sem,S.weekKey)} 週・`:"")+weekLabel(S.weekKey)+(S.weekKey===ymd(mondayOf(new Date()))?"・本週":"")}
 function openSemModal(){S.semDraft=S.semesters.map(x=>Object.assign({},x));if(!S.semDraft.length)S.semDraft.push({id:"s"+Date.now().toString(36),name:"",start:"",end:""});renderSemModal()}
@@ -423,7 +438,7 @@ function renderSemModal(){
   $("#modalRoot").innerHTML=`<div class="drawer-bg" data-act="semClose"></div><div class="modal" role="dialog" aria-modal="true" aria-label="學期設定">
     <div class="dh"><div class="who"><b>學期設定</b><div class="muted" style="font-size:13px">設定每學期的期初、期末日期。上方週次會顯示「第幾週」，財務報表會依學期累計，學員查詢也會顯示本學期總額。</div></div><button class="btn" data-act="semClose">關閉</button></div>
     <div class="db">${S.semDraft.map((x,i)=>`<div class="form-inline semrow">
-      <label>學期名稱<input id="sem-name-${i}" data-semf="name" data-i="${i}" value="${esc(x.name)}" placeholder="例：2026 秋季" style="width:9em"></label>
+      <label>學期名稱<input id="sem-name-${i}" data-semf="name" data-i="${i}" value="${esc(x.name)}" placeholder="例：2026秋（空白會自動取名）" style="width:12em"></label>
       <label>期初日期<input type="date" id="sem-start-${i}" data-semf="start" data-i="${i}" value="${esc(x.start)}"></label>
       <label>期末日期<input type="date" id="sem-end-${i}" data-semf="end" data-i="${i}" value="${esc(x.end)}"></label>
       <button class="btn sm ghost danger" data-act="semDel" data-i="${i}">刪除</button></div>`).join("")}
@@ -433,7 +448,7 @@ function renderSemModal(){
 }
 async function saveSemesters(){
   const list=S.semDraft.filter(x=>x.name||x.start||x.end);
-  for(const x of list){if(!x.start||!x.end){$("#semErr").textContent="每個學期都要填期初和期末日期。";return}if(x.start>x.end){$("#semErr").textContent=`「${x.name||"未命名"}」的期初日期晚於期末日期。`;return}if(!x.name)x.name=x.start.slice(0,4)+" 學期"}
+  for(const x of list){if(!x.start||!x.end){$("#semErr").textContent="每個學期都要填期初和期末日期。";return}if(x.start>x.end){$("#semErr").textContent=`「${x.name||"未命名"}」的期初日期晚於期末日期。`;return}if(!x.name)x.name=autoSemName(x.start)}
   try{await S.db.doc("settings/semesters").set({list});closeSemModal();toast("學期已儲存")}catch(e){handleWriteErr(e)}
 }
 document.getElementById("semBtn").onclick=openSemModal;
@@ -491,14 +506,14 @@ async function backupAll(){
   const buf=XLSX.write(wb,{bookType:"xlsx",type:"array"});
   try{await S.dl.save({filename:`點心室備份_${ymd(new Date())}.xlsx`,data:new Uint8Array(buf)});toast("備份已下載")}catch(e){if(e&&e.code!=="declined")toast("下載失敗："+(e.code||""))}
 }
-function applyGrade(){document.getElementById("semBtn").hidden=!S.isAdmin;document.getElementById("backupBtn").hidden=!S.isAdmin;document.getElementById("moveBtn").hidden=!S.isAdmin;document.querySelectorAll("#tabs a").forEach(a=>{const href=a.getAttribute("href");a.hidden=S.previewStudent||((href==="#access"||href==="#finance")&&!S.isAdmin)||(!S.isAdmin&&!S.lockGrade)||(S.grade==="all"&&href!=="#finance"&&href!=="#access")});
+function applyGrade(){document.getElementById("semBtn").hidden=!S.isAdmin;document.getElementById("backupBtn").hidden=!S.isAdmin;document.getElementById("moveBtn").hidden=!S.isAdmin;document.querySelectorAll("#tabs a").forEach(a=>{const href=a.getAttribute("href");a.hidden=S.previewStudent||(ADMIN_TABS.includes(href.slice(1))&&!S.isAdmin)||(!S.isAdmin&&!S.lockGrade)||(S.grade==="all"&&!ADMIN_TABS.includes(href.slice(1)))});
   document.querySelectorAll(".gradesw [data-grade]").forEach(b=>{b.hidden=S.previewStudent||(!S.isAdmin&&b.dataset.grade!==S.lockGrade)});
-  if(S.grade==="all"&&S.tab!=="finance"&&S.tab!=="access"){S.tab="finance";try{history.replaceState(null,"","#finance")}catch(e){}}
+  if(S.grade==="all"&&!ADMIN_TABS.includes(S.tab)){S.tab="finance";try{history.replaceState(null,"","#finance")}catch(e){}}
   document.querySelectorAll("#tabs a").forEach(a=>a.setAttribute("aria-current",a.getAttribute("href")==="#"+S.tab?"page":"false"));document.querySelectorAll("[data-grade]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.grade===S.grade)));
   const bl=document.getElementById("brandLoc");if(bl)bl.textContent=S.grade==="all"?"七樓・地下室・六樓":curLocs().map(locName).join("・");}
 document.addEventListener("click",e=>{const b=e.target.closest("[data-grade]");if(!b)return;if(!S.isAdmin)return;S.grade=b.dataset.grade;try{localStorage.setItem("grade",S.grade)}catch(err){}applyGrade();render()});
 applyGrade();
-$("#wkPrev").onclick=()=>{S.weekKey=addDays(S.weekKey,-7);subscribeWeek()};
+$("#wkPrev").onclick=()=>{const f=weekFloor(),k=addDays(S.weekKey,-7);if(f&&k<f){toast("上學期的資料只有管理者可以查看");return}S.weekKey=k;subscribeWeek()};
 $("#wkNext").onclick=()=>{S.weekKey=addDays(S.weekKey,7);subscribeWeek()};
 $("#wkToday").onclick=()=>{S.weekKey=ymd(mondayOf(new Date()));subscribeWeek()};
 
@@ -563,6 +578,7 @@ const GUIDE={
     {tab:"weekly",sel:'[data-act="copyUnpaid"][data-mode="names"], '+TL("weekly"),h:"複製還沒繳費的人",x:"按「複製所有人名」，就能把還沒繳費的人貼到 LINE 提醒大家。"},
     {tab:"ranking",sel:TL("ranking"),h:"暢銷與未售出",x:"看這週賣得好的、沒賣出的、快過期的品項，都有複製按鈕。"},
     {tab:"finance",sel:TL("finance"),h:"財務報表",x:"看收入、奉獻款、進貨支出和結餘，也可以下載成 Excel。"},
+    {tab:"semester",sel:"#semTab",h:"學期報表",x:"每學期的資料都留著：選「2026秋」「2027春」等學期，看整學期的收支、品項銷售、學員點心費，也可以下載。點心服事者看不到以前學期的資料。"},
     {tab:"access",sel:"#accessTab",h:"權限設定",x:"核准點心服事者的申請，也可以從學員名單直接指定。"},
     {sel:"#semBtn, .weekbox",h:"學期設定、備份",x:"「學期設定」設定每學期的起訖日期；「備份全部資料」可以下載一份完整備份。"},
     {sel:"#zoombar",h:"放大縮小、再看教學",x:"字太小就按 A＋，太大按 A−。想再看一次教學，按「教學」。"}]},
@@ -631,6 +647,7 @@ function render(){
   else if(S.tab==="special") h+=viewSpecial();
   else if(S.tab==="ranking") h+=viewRanking();
   else if(S.tab==="finance") h+=viewFinance();
+  else if(S.tab==="semester") h+=viewSemReport();
   else h+=viewWeekly();
   m.innerHTML=`<div class="sec">${h}</div>`;
   if(focusId){const el=document.getElementById(focusId);if(el){if(gridVal!=null)el.value=gridVal;el.focus();if(gridVal!=null&&el.select)el.select()}}
@@ -1229,6 +1246,38 @@ function viewFinance(){
     :`<div class="empty">還沒有任何一週的進貨或收入紀錄。</div>`;
   return h;
 }
+/* ===== 學期報表（只有管理者） ===== */
+function semReportData(sem){const gs=S.grade==="all"?["1","2"]:[S.grade];
+  const weeks=(S.allWeeks||[]).filter(w=>w.key&&inSem(sem,w.key)).slice().sort((a,b)=>a.key.localeCompare(b.key));
+  const fin={spend:0,due:0,income:0,offering:0,net:0};const wk=[];const items={};const stu={};
+  for(const w of weeks){const r={key:w.key,spend:0,due:0,income:0,offering:0,net:0};for(const g of gs){const x=finSummary(w,g);for(const k of ["spend","due","income","offering","net"]){r[k]+=x[k]||0;fin[k]+=x[k]||0}}wk.push(r);
+    const T=w.tallies||{},paid=w.paid||{};
+    for(const sid of Object.keys(T)){const st=S.students.find(x=>x.id===sid);if(st&&!gs.includes(gradeOf(st)))continue;const t=studentWeekTotal(w,sid);if(!t.sum&&!t.cnt)continue;
+      const o=stu[sid]=stu[sid]||{name:st?st.name:"（已刪除的學員）",sid:st?st.sid:"",grade:st?gradeOf(st):"",sum:0,unpaid:0,weeks:0};o.sum+=t.sum;o.weeks++;if(!paid[sid])o.unpaid+=t.sum;
+      for(const [pid,q0] of Object.entries(T[sid]||{})){const q=Number(q0||0);if(!q)continue;const p=S.products.find(x=>x.id===pid);const it=items[pid]=items[pid]||{name:p?p.name:"（已刪除的品項）",qty:0,amt:0};it.qty+=q;it.amt+=q*(p?priceIn(w,p):0)}}}
+  return {weeks:wk.filter(r=>r.spend||r.due||r.income||r.offering),fin,items:Object.values(items).sort((a,b)=>b.qty-a.qty),stu:Object.values(stu).sort((a,b)=>String(a.grade).localeCompare(String(b.grade))||String(a.sid).localeCompare(String(b.sid)))}}
+function viewSemReport(){const L=semList();if(!L.length)return `<div class="sechead"><h2>學期報表</h2></div><div class="empty">還沒有任何資料。</div>`;
+  const cur=semOf(ymd(mondayOf(new Date())));let sel=L.find(x=>x.id===S.repSem)||L.find(x=>cur&&x.id===cur.id)||L[L.length-1];S.repSem=sel.id;
+  const D=semReportData(sel),sgn=n=>`<span class="${n<0?"diff-bad":""}">${n<0?"-":""}${money(Math.abs(n))}</span>`;
+  let h=`<div class="sechead"><h2>學期報表 <span class="tag off">${GRADE_NAME[S.grade]}</span></h2><p>每學期的資料都會保留，隨時可以回來查。點心服事者只看得到本學期；以前學期的資料只有管理者看得到。</p></div>`;
+  h+=`<div class="semchips" role="group" aria-label="選擇學期">${L.map(x=>`<button type="button" data-act="repSem" data-id="${esc(x.id)}" aria-pressed="${x.id===sel.id}">${esc(x.name)}</button>`).join("")}</div>`;
+  h+=`<p class="muted" style="margin:0;font-size:13px">${esc(sel.name)}：${esc(sel.start)}～${esc(sel.end)}${sel.auto?"（自動分的學期；要改日期請到「學期設定」）":""}</p>`;
+  h+=`<div class="tiles"><div class="tile"><div class="k">進貨支出</div><div class="v">${money(D.fin.spend)}</div></div><div class="tile"><div class="k">應收</div><div class="v">${money(D.fin.due)}</div></div>
+    <div class="tile"><div class="k">實際收入</div><div class="v">${money(D.fin.income)}</div></div><div class="tile"><div class="k">奉獻款</div><div class="v">${money(D.fin.offering)}</div></div><div class="tile"><div class="k">結餘</div><div class="v">${sgn(D.fin.income+D.fin.offering-D.fin.spend)}</div></div></div>`;
+  h+=`<div class="form-inline"><button class="btn sm pri" data-act="exportSem">下載這學期報表（Excel 可開）</button></div>`;
+  h+=`<h3>每週明細（${D.weeks.length} 週）</h3>`+(D.weeks.length?`<div class="tablebox"><table><thead><tr><th>週次</th><th class="r">進貨支出</th><th class="r">應收</th><th class="r">實際收入</th><th class="r">奉獻款</th><th class="r">結餘</th><th></th></tr></thead><tbody>
+    ${D.weeks.map(r=>`<tr><td>第 ${semWeekNo(sel,r.key)} 週・${esc(weekLabel(r.key))}</td><td class="r num">${money(r.spend)}</td><td class="r num">${money(r.due)}</td><td class="r num">${money(r.income)}</td><td class="r num">${money(r.offering)}</td><td class="r num">${sgn(r.income+r.offering-r.spend)}</td><td><button class="btn sm" data-act="gotoWeek" data-k="${esc(r.key)}">查看這週</button></td></tr>`).join("")}</tbody></table></div>`:`<div class="empty">這學期還沒有進貨或收入紀錄。</div>`);
+  h+=`<h3>品項銷售（依畫記，${D.items.length} 項）</h3>`+(D.items.length?`<div class="tablebox"><table><thead><tr><th>品項</th><th class="r">數量</th><th class="r">金額</th></tr></thead><tbody>${D.items.map(x=>`<tr><td>${esc(x.name)}</td><td class="r num">${x.qty}</td><td class="r num">${money(x.amt)}</td></tr>`).join("")}</tbody></table></div>`:`<div class="empty">這學期沒有畫記。</div>`);
+  const owe=D.stu.filter(x=>x.unpaid>0);
+  h+=`<h3>學員點心費（${D.stu.length} 人${owe.length?`，${owe.length} 人還有未繳`:""}）</h3>`+(D.stu.length?`<div class="tablebox"><table><thead><tr><th>姓名</th><th>學號</th><th class="r">週數</th><th class="r">總金額</th><th class="r">未繳</th></tr></thead><tbody>${D.stu.map(x=>`<tr><td>${esc(x.name)}</td><td class="num">${esc(x.sid||"")}</td><td class="r num">${x.weeks}</td><td class="r num">${money(x.sum)}</td><td class="r num">${x.unpaid?`<span class="diff-bad">${money(x.unpaid)}</span>`:'<span class="diff-ok">0</span>'}</td></tr>`).join("")}</tbody></table></div>`:`<div class="empty">這學期沒有學員畫記。</div>`);
+  return h}
+async function exportSem(){if(!S.dl){toast("這個檢視無法下載檔案");return}const sel=semList().find(x=>x.id===S.repSem);if(!sel)return;const D=semReportData(sel);const q=v=>`"${String(v??"").replace(/"/g,'""')}"`;
+  const rows=[[`${sel.name} 學期報表（${GRADE_NAME[S.grade]}）`,`${sel.start}～${sel.end}`].map(q).join(","),"",["每週明細","進貨支出","應收","實際收入","奉獻款","結餘"].map(q).join(",")];
+  D.weeks.forEach(r=>rows.push([weekLabel(r.key),r.spend,r.due,r.income,r.offering,r.income+r.offering-r.spend].map(q).join(",")));
+  rows.push(["合計",D.fin.spend,D.fin.due,D.fin.income,D.fin.offering,D.fin.income+D.fin.offering-D.fin.spend].map(q).join(","),"",["品項","數量","金額"].map(q).join(","));
+  D.items.forEach(x=>rows.push([x.name,x.qty,x.amt].map(q).join(",")));rows.push("",["姓名","學號","週數","總金額","未繳"].map(q).join(","));
+  D.stu.forEach(x=>rows.push([x.name,x.sid,x.weeks,x.sum,x.unpaid].map(q).join(",")));
+  try{await S.dl.save({filename:`${sel.name}學期報表_${GRADE_NAME[S.grade]}.csv`,data:"\ufeff"+rows.join("\n")});toast("已下載")}catch(e){if(e&&e.code!=="declined")toast("下載失敗")}}
 async function exportFin(){
   if(!S.dl){toast("這個檢視無法下載檔案");return}
   const q=v=>`"${String(v??"").replace(/"/g,'""')}"`;
@@ -1286,6 +1335,9 @@ document.addEventListener("click",async e=>{
   else if(act==="downloadPrint")downloadPrint();
   else if(act==="exportBill")exportBill();
   else if(act==="exportFin")exportFin();
+  else if(act==="exportSem")exportSem();
+  else if(act==="repSem"){S.repSem=a.dataset.id;render()}
+  else if(act==="gotoWeek"){S.weekKey=a.dataset.k;subscribeWeek();location.hash=S.grade==="all"?"finance":"receive";window.scrollTo(0,0)}
   else if(act==="semClose")closeSemModal();
   else if(act==="semAdd"){S.semDraft.push({id:"s"+Date.now().toString(36),name:"",start:"",end:""});renderSemModal()}
   else if(act==="semDel"){S.semDraft.splice(Number(a.dataset.i),1);renderSemModal()}
