@@ -1117,15 +1117,6 @@ function viewAccess(){
     <div class="form-inline">${S.confirmClear?`<span>確定要清除這 ${old.length} 位嗎？</span><button class="btn sm danger" data-act="clearOldYes">確定清除</button><button class="btn sm" data-act="clearOldNo">取消</button>`:`<button class="btn sm pri" data-act="renewAll">全部續用</button><button class="btn sm ghost danger" data-act="clearOld">全部清除</button>`}</div></div>`;
   h+=codePanel();
   const myEm=myEmail(), OL=ownerEmails();
-  h+=`<div class="panel" style="display:flex;flex-direction:column;gap:8px"><h3>負責人信箱</h3>
-    <p class="muted" style="margin:0;font-size:13px">負責人可以看財務報表、管理權限和學期。要換人：先「新增負責人」，請對方用那個信箱按「用 Google 帳號登入」，確認可以用之後，再把舊的移除。</p>
-    <div class="tablebox"><table><tbody>${OL.map(em=>`<tr><td><b>${esc(em)}</b>${em===myEm?' <span class="tag ok">你</span>':""}</td><td style="text-align:right">${OL.length<2?'<span class="muted" style="font-size:12px">至少要有一位</span>':S.confirmOwner===em?`<button class="btn sm danger" data-act="rmOwnerYes" data-email="${esc(em)}">確定移除</button> <button class="btn sm" data-act="rmOwnerNo">取消</button>`:`<button class="btn sm ghost danger" data-act="rmOwner" data-email="${esc(em)}">移除</button>`}</td></tr>`).join("")}</tbody></table></div>
-    ${S.confirmOwner&&S.confirmOwner===myEm?'<div class="notice bad">移除自己之後，你就看不到財務報表和權限設定了。</div>':""}
-    <form class="form-inline" id="ownerForm"><input id="owner-email" type="email" placeholder="新負責人的信箱" autocomplete="off"><input id="owner-pw" type="text" placeholder="幫他設定登入密碼（至少 6 個字）" autocomplete="off"><button class="btn pri" type="submit">新增負責人</button></form>
-    <p class="muted" style="margin:0;font-size:13px">設好密碼後告訴對方：在登入畫面下方「負責人／用 Email 或 Google 登入」輸入信箱和密碼就能進來，不用 Google、不用收驗證信。</p></div>`;
-  h+=`<div class="panel" style="display:flex;flex-direction:column;gap:8px"><h3>iPhone 主畫面 App 登入密碼</h3>
-    <p class="muted" style="margin:0;font-size:13px">iPhone 從主畫面打開時不能用 Google 登入。在這裡幫你目前的帳號（${esc(myEm)}）設定一組密碼，之後在 iPhone 用「Email ＋ 這組密碼」登入，一樣是負責人。</p>
-    <form class="form-inline" id="pwForm"><input id="pw-new" type="password" placeholder="新密碼（至少 6 個字）" autocomplete="new-password"><button class="btn pri" type="submit">設定密碼</button></form></div>`;
   h+=`<div class="panel" style="display:flex;flex-direction:column;gap:8px"><h3>登入方式</h3>
     <p style="margin:0">學員、服事者用 <b>學號＋名字</b> 登入，系統會比對學員名單，不需要通行碼。名單上沒有的人進不來，請先在「名單管理」加入。</p>
     <p class="muted" style="margin:0;font-size:13px">通行碼（選用）：只給不在名單上、用 Email 登入的人。${S.gateCode?`目前通行碼：<b class="num">${esc(S.gateCode)}</b>`:"目前沒有設定。"}</p>
