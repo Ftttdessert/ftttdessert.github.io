@@ -212,7 +212,7 @@ table.recv input.cell[readonly]{cursor:pointer;caret-color:transparent}
 .np-b:active{background:var(--accent-soft)}
 #npVal{font-size:28px;font-weight:700;text-align:center;border:2px solid var(--accent);border-radius:12px;min-height:56px;width:100%;padding:0 4px}
 .np-act{display:grid;grid-template-columns:1fr 1fr;gap:8px}.np-act .btn{min-height:48px;font-size:16px}
-@media (max-width:600px){.np-bg{align-items:flex-end;padding:0}.np{border-radius:16px 16px 0 0;max-width:none;padding-bottom:calc(18px + env(safe-area-inset-bottom,0px))}}
+@media (max-width:600px){.np-bg{align-items:flex-start;padding:0}.np{border-radius:0 0 16px 16px;max-width:none;gap:10px;padding:calc(12px + env(safe-area-inset-top,0px)) 12px 14px}.np-b,#npVal{min-height:52px}.np-act .btn{min-height:44px}}
 .recvbox{max-height:calc(100vh - 150px);max-height:calc(100dvh - 150px);overflow:auto;overscroll-behavior:contain}
 .recvbox thead th{position:sticky;top:0;z-index:2;background:var(--bg);box-shadow:inset 0 -1px 0 var(--line)}
 .recvbox thead tr:nth-child(2) th{top:var(--rh1,34px)}
@@ -607,29 +607,48 @@ function undoStuPanel(){const u=S.undoStu||loadUndo();if(!u)return "";const t=ne
   return `<div class="panel form-inline" style="border-color:var(--accent)"><span>上次刪除（${when}）：${u.list.length} 位　${esc(u.list.slice(0,6).map(x=>x.data.name||"").join("、"))}${u.list.length>6?"…":""}</span><button class="btn sm pri" data-act="undoStu">↩ 復原上次刪除</button></div>`}
 /* ---------- 點收貨表：點一格跳出加減按鈕 ---------- */
 const NP_LABEL={buy:"本週進貨",open:"上週盤點",recv:"本週上架",recv2:"週間再上架",close:"本週盤點"};
-function openPad(cell){const pid=cell.dataset.pid,lk=cell.dataset.lk||"7F",fld=cell.dataset.stock,p=S.products.find(x=>x.id===pid);if(!p)return;cell.blur();
+/* 面板只建立一次：數字框一直保持在輸入狀態，手機鍵盤馬上跳出，換下一項也不會收起來 */
+let padCur=null;
+function padSave(st,val){if(st.isBuy){const m={};for(const l of curLocs())if(l!==st.lk&&rawStock(S.week,st.pid,l)[st.fld]!=null)m[l]={[st.fld]:null};m[st.lk]={[st.fld]:val};return weekUpdate({stock:{[st.pid]:m}})}
+  return weekUpdate({stock:{[st.pid]:{[st.lk]:{[st.fld]:val}}}})}
+function padClose(){const r=document.getElementById("npRoot");if(r)r.innerHTML="";padCur=null}
+function openPad(cell){const pid=cell.dataset.pid,lk=cell.dataset.lk||"7F",fld=cell.dataset.stock,p=S.products.find(x=>x.id===pid);if(!p)return;
   let root=document.getElementById("npRoot");if(!root){root=document.createElement("div");root.id="npRoot";document.body.appendChild(root)}
   const isBuy=!!cell.dataset.buyall,raw=rawStock(S.week,pid,lk),auto=fld==="open"&&raw.open==null?prevEnd(pid,lk):null;
   const anyF=isBuy&&curLocs().some(l=>rawStock(S.week,pid,l)[fld]!=null);
-  let v=isBuy?(anyF||fld!=="final"?curLocs().reduce((a,l)=>a+Number(rawStock(S.week,pid,l)[fld]||0),0):curLocs().reduce((a,l)=>a+(storeLeft(pid,l)||0),0)):(raw[fld]!=null?Number(raw[fld]):(auto!=null?auto:0));
-  root.innerHTML=`<div class="np-bg" id="npBg"><div class="np" role="dialog" aria-modal="true" aria-label="輸入數量">
-    <div class="np-h"><b>${esc(p.name)}</b><span>${isBuy?(fld==="final"?"學期總盤點（倉庫＋架上全部）":"本週進貨"):esc(locName(lk))+"・"+(NP_LABEL[fld]||"")}</span></div>
-    ${isBuy&&fld==="final"&&!anyF?`<p class="muted" style="margin:0;font-size:13px">先帶入目前的總庫存，請照實際點到的數量修改。</p>`:""}
-    ${auto!=null?`<p class="muted" style="margin:0;font-size:13px">灰色自動帶入的是 ${auto}，不用改就直接按「確定」。</p>`:""}
-    <div class="np-row"><button type="button" class="np-b" data-np="-10">−10</button><button type="button" class="np-b" data-np="-1">−1</button>
-      <input id="npVal" type="number" inputmode="numeric" value="${v}" aria-label="數量"><button type="button" class="np-b" data-np="1">＋1</button><button type="button" class="np-b" data-np="10">＋10</button></div>
-    <div class="np-act"><button type="button" class="btn ghost" id="npClear">清除</button><button type="button" class="btn" id="npCancel">取消</button><button type="button" class="btn pri" id="npOk">確定</button><button type="button" class="btn pri" id="npNext">確定，下一項 ›</button></div></div></div>`;
-  const inp=document.getElementById("npVal");const cur=()=>{const n=Number(inp.value);return isFinite(n)?n:0};
-  root.querySelectorAll("[data-np]").forEach(b=>b.onclick=()=>{inp.value=Math.max(0,cur()+Number(b.dataset.np))});
-  const close=()=>{root.innerHTML=""};
-  const save=async val=>{close();if(isBuy){const m={};for(const l of curLocs())if(l!==lk&&rawStock(S.week,pid,l)[fld]!=null)m[l]={[fld]:null};m[lk]={[fld]:val};await weekUpdate({stock:{[pid]:m}})}else await weekUpdate({stock:{[pid]:{[lk]:{[fld]:val}}}})};
-  document.getElementById("npCancel").onclick=close;document.getElementById("npBg").onclick=e=>{if(e.target.id==="npBg")close()};
-  document.getElementById("npClear").onclick=()=>save(null);
-  document.getElementById("npOk").onclick=()=>save(inp.value===""?null:cur());
-  document.getElementById("npNext").onclick=async()=>{const all=[...document.querySelectorAll(isBuy?`table.recv input.cell[data-buyall][data-stock="${fld}"]`:`table.recv input.cell[data-stock="${fld}"][data-lk="${lk}"]`)];const i=all.indexOf(cell);const nx=all[i+1];const nid=nx&&nx.id;
-    await save(inp.value===""?null:cur());if(nid)setTimeout(()=>{const el=document.getElementById(nid);if(el){el.scrollIntoView({block:"center",inline:"nearest"});openPad(el)}},250);else toast("已經是最後一項了")};
-  inp.onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();document.getElementById("npNext").click()}else if(e.key==="Escape")close()};
-  setTimeout(()=>{inp.focus();inp.select()},50)}
+  const v=isBuy?(anyF||fld!=="final"?curLocs().reduce((a,l)=>a+Number(rawStock(S.week,pid,l)[fld]||0),0):curLocs().reduce((a,l)=>a+(storeLeft(pid,l)||0),0)):(raw[fld]!=null?Number(raw[fld]):(auto!=null?auto:null));
+  let inp=document.getElementById("npVal");
+  if(!inp){
+    root.innerHTML=`<div class="np-bg" id="npBg"><div class="np" role="dialog" aria-modal="true" aria-label="輸入數量">
+      <div class="np-h"><b id="npName"></b><span id="npSub"></span></div><p class="muted" id="npHint" style="margin:0;font-size:13px"></p>
+      <div class="np-row"><button type="button" class="np-b" data-np="-10">−10</button><button type="button" class="np-b" data-np="-1">−1</button>
+        <input id="npVal" type="number" inputmode="numeric" pattern="[0-9]*" enterkeyhint="next" aria-label="數量"><button type="button" class="np-b" data-np="1">＋1</button><button type="button" class="np-b" data-np="10">＋10</button></div>
+      <div class="np-act"><button type="button" class="btn ghost" id="npClear">清除</button><button type="button" class="btn" id="npCancel">取消</button><button type="button" class="btn pri" id="npOk">確定</button><button type="button" class="btn pri" id="npNext">確定，下一項 ›</button></div></div></div>`;
+    inp=document.getElementById("npVal");
+    const cur=()=>{const n=Number(inp.value);return inp.value!==""&&isFinite(n)?n:0};
+    const val=()=>inp.value===""?null:Math.max(0,cur());
+    // 按加減、確定時不讓數字框失去焦點（鍵盤不會收起來）
+    root.querySelectorAll(".np-b,#npOk,#npNext,#npClear").forEach(b=>b.addEventListener("pointerdown",e=>e.preventDefault()));
+    root.querySelectorAll("[data-np]").forEach(b=>b.onclick=()=>{inp.value=Math.max(0,cur()+Number(b.dataset.np));inp.focus()});
+    document.getElementById("npCancel").onclick=padClose;document.getElementById("npBg").onclick=e=>{if(e.target.id==="npBg")padClose()};
+    document.getElementById("npClear").onclick=()=>{const st=padCur;padClose();if(st)padSave(st,null)};
+    document.getElementById("npOk").onclick=()=>{const st=padCur,x=val();padClose();if(st)padSave(st,x)};
+    document.getElementById("npNext").onclick=()=>{const st=padCur;if(!st)return;const x=val();
+      const all=[...document.querySelectorAll(st.isBuy?`table.recv input.cell[data-buyall][data-stock="${st.fld}"]`:`table.recv input.cell[data-stock="${st.fld}"][data-lk="${st.lk}"]`)];
+      const cell0=document.getElementById(st.cellId);const nx=all[all.indexOf(cell0)+1];
+      padSave(st,x);
+      if(nx){nx.scrollIntoView({block:"center",inline:"nearest"});openPad(nx)}else{padClose();toast("已經是最後一項了")}};
+    inp.onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();document.getElementById("npNext").click()}else if(e.key==="Escape")padClose()};
+  }
+  padCur={pid,lk,fld,isBuy,cellId:cell.id};
+  document.getElementById("npName").textContent=p.name;
+  document.getElementById("npSub").textContent=isBuy?(fld==="final"?"學期總盤點（倉庫＋架上全部）":"本週進貨"):locName(lk)+"・"+(NP_LABEL[fld]||"");
+  const hint=isBuy&&fld==="final"&&!anyF?"先帶入目前的總庫存，請照實際點到的數量修改。":auto!=null?`自動帶入的是 ${auto}，不用改就直接按「確定」。`:"";
+  const hp=document.getElementById("npHint");hp.textContent=hint;hp.hidden=!hint;
+  inp.value=v==null?"":v;inp.placeholder="0";
+  // 直接在點擊當下聚焦，手機鍵盤才會馬上跳出
+  inp.focus();try{inp.select()}catch(e){}
+}
 document.addEventListener("click",e=>{const c=e.target.closest&&e.target.closest("table.recv input.cell[data-stock]");if(!c)return;e.preventDefault();openPad(c)});
 /* 密碼欄位：按「顯示」看看有沒有打錯，再按一次「隱藏」 */
 document.addEventListener("click",e=>{const b=e.target.closest&&e.target.closest("[data-pw]");if(!b)return;e.preventDefault();const i=document.getElementById(b.dataset.pw);if(!i)return;
