@@ -1324,13 +1324,14 @@ function viewFinance(){
             <tr><td>未收${S.grade!=="all"&&fs.due-fs.got>0?` <button class="btn sm" data-act="copyUnpaid" data-g="弟兄" data-mode="names">複製弟兄</button> <button class="btn sm" data-act="copyUnpaid" data-g="姊妹" data-mode="names">複製姊妹</button>`:""}</td><td class="r num ${fs.due-fs.income>0?"diff-bad":""}">${money(Math.max(0,fs.due-fs.income))}</td></tr>
             <tr><td>奉獻款</td><td class="r"><input class="cell" style="width:7em" type="number" inputmode="numeric" id="fin-off-${g}" data-finoff="${g}" value="${finOf(S.week,g).offering??""}" placeholder="0"></td></tr>
           </tbody></table>
+          <div class="netbox" style="background:var(--bg);color:var(--ink)"><span>當週收入（實際收入＋奉獻款，未扣支出）</span><b class="num">${money(fs.total)}</b></div>
           <div class="netbox ${fs.net<0?"neg":""}"><span>本週結餘（收入＋奉獻 − 支出）</span><b class="num">${fs.net<0?"-":""}${money(Math.abs(fs.net))}</b></div>
         </div>
       </div></div>`;
   }
-  const a=sums["1"],b=sums["2"],row=(lbl,x,strong)=>`<tr${strong?' class="totrow"':""}><td>${lbl}</td><td class="r num">${money(x.spend)}</td><td class="r num">${money(x.due)}</td><td class="r num">${money(x.income)}</td><td class="r num">${money(x.offering)}</td><td class="r num ${x.net<0?"diff-bad":"diff-ok"}">${x.net<0?"-":""}${money(Math.abs(x.net))}</td></tr>`;
+  const a=sums["1"],b=sums["2"],row=(lbl,x,strong)=>`<tr${strong?' class="totrow"':""}><td>${lbl}</td><td class="r num">${money(x.spend)}</td><td class="r num">${money(x.due)}</td><td class="r num">${money(x.income)}</td><td class="r num">${money(x.offering)}</td><td class="r num"><b>${money(x.income+x.offering)}</b></td><td class="r num ${x.net<0?"diff-bad":"diff-ok"}">${x.net<0?"-":""}${money(Math.abs(x.net))}</td></tr>`;
   const tot={spend:a.spend+b.spend,due:a.due+b.due,income:a.income+b.income,offering:a.offering+b.offering,net:a.net+b.net};
-  if(S.grade==="all") h+=`<h3>本週總計（一年級＋二年級）</h3><div class="tablebox"><table><thead><tr><th></th><th class="r">進貨支出</th><th class="r">應收（參考）</th><th class="r">實際收入</th><th class="r">奉獻款</th><th class="r">結餘</th></tr></thead><tbody>${row("一年級",a)}${row("二年級",b)}${row("合計",tot,true)}</tbody></table></div>`;
+  if(S.grade==="all") h+=`<h3>本週總計（一年級＋二年級）</h3><div class="tablebox"><table><thead><tr><th></th><th class="r">進貨支出</th><th class="r">應收（參考）</th><th class="r">實際收入</th><th class="r">奉獻款</th><th class="r">當週收入<br><small style="font-weight:500">實際收入＋奉獻款，未扣支出</small></th><th class="r">結餘</th></tr></thead><tbody>${row("一年級",a)}${row("二年級",b)}${row("合計",tot,true)}</tbody></table></div>`;
   // history
   const curSem=semOf(S.weekKey);const selId=S.finSem??(curSem?curSem.id:"all");const sem=S.semesters.find(x=>x.id===selId)||null;
   const weeks=(S.allWeeks||[]).filter(w=>w.key&&inSem(sem,w.key)).slice().sort((x,y)=>y.key.localeCompare(x.key));
@@ -1340,9 +1341,9 @@ function viewFinance(){
   h+=`<div class="sechead"><h3>${S.grade==="all"?"":GRADE_NAME[S.grade]}歷週累計</h3><select id="finSem">${S.semesters.map(x=>`<option value="${esc(x.id)}" ${x.id===selId?"selected":""}>${esc(x.name)}（${esc(x.start)}～${esc(x.end)}）</option>`).join("")}<option value="all" ${selId==="all"||!sem?"selected":""}>所有週次</option></select><button class="btn sm" data-act="exportFin">下載財務報表（CSV）</button></div>`;
   if(S.grade!=="all"){
     const k=S.grade==="1"?"a":"b";const H=hist.filter(r=>r[k].spend||r[k].total||r[k].due);let cs=0,ci=0,co=0;H.forEach(r=>{cs+=r[k].spend;ci+=r[k].income;co+=r[k].offering});
-    h+=H.length?`<div class="tablebox"><table><thead><tr><th>週次</th><th class="r">進貨支出</th><th class="r">應收（參考）</th><th class="r">實際收入</th><th class="r">奉獻款</th><th class="r">結餘</th></tr></thead><tbody>
-      ${H.map(r=>`<tr ${r.key===S.weekKey?'style="font-weight:700"':""}><td>${esc(weekLabel(r.key))}</td><td class="r num">${money(r[k].spend)}</td><td class="r num">${money(r[k].due)}</td><td class="r num">${money(r[k].income)}</td><td class="r num">${money(r[k].offering)}</td><td class="r num">${sgn(r[k].net)}</td></tr>`).join("")}
-      </tbody><tfoot><tr><td>累計</td><td class="r num">${money(cs)}</td><td></td><td class="r num">${money(ci)}</td><td class="r num">${money(co)}</td><td class="r num">${sgn(ci+co-cs)}</td></tr></tfoot></table></div>`:`<div class="empty">還沒有任何一週的進貨或收入紀錄。</div>`;
+    h+=H.length?`<div class="tablebox"><table><thead><tr><th>週次</th><th class="r">進貨支出</th><th class="r">應收（參考）</th><th class="r">實際收入</th><th class="r">奉獻款</th><th class="r">當週收入<br><small style="font-weight:500">實際收入＋奉獻款，未扣支出</small></th><th class="r">結餘</th></tr></thead><tbody>
+      ${H.map(r=>`<tr ${r.key===S.weekKey?'style="font-weight:700"':""}><td>${esc(weekLabel(r.key))}</td><td class="r num">${money(r[k].spend)}</td><td class="r num">${money(r[k].due)}</td><td class="r num">${money(r[k].income)}</td><td class="r num">${money(r[k].offering)}</td><td class="r num"><b>${money(r[k].income+r[k].offering)}</b></td><td class="r num">${sgn(r[k].net)}</td></tr>`).join("")}
+      </tbody><tfoot><tr><td>累計</td><td class="r num">${money(cs)}</td><td></td><td class="r num">${money(ci)}</td><td class="r num">${money(co)}</td><td class="r num"><b>${money(ci+co)}</b></td><td class="r num">${sgn(ci+co-cs)}</td></tr></tfoot></table></div>`:`<div class="empty">還沒有任何一週的進貨或收入紀錄。</div>`;
     return h;
   }
   h+=hist.length?`<div class="tablebox"><table><thead><tr><th rowspan="2">週次</th><th colspan="3" class="c lb loc">一年級</th><th colspan="3" class="c lb loc">二年級</th><th colspan="3" class="c lb tot">合計</th></tr>
@@ -1369,18 +1370,18 @@ function viewSemReport(){const L=semList();if(!L.length)return `<div class="sech
   h+=`<div class="semchips" role="group" aria-label="選擇學期">${L.map(x=>`<button type="button" data-act="repSem" data-id="${esc(x.id)}" aria-pressed="${x.id===sel.id}">${esc(x.name)}</button>`).join("")}</div>`;
   h+=`<p class="muted" style="margin:0;font-size:13px">${esc(sel.name)}：${esc(sel.start)}～${esc(sel.end)}${sel.auto?"（自動分的學期；要改日期請到「學期設定」）":""}</p>${sel.note?`<div class="notice"><b>備註：</b>${esc(sel.note)}</div>`:""}`;
   h+=`<div class="tiles"><div class="tile" style="border-color:var(--accent)"><div class="k"><b>實際收入（最後收到的金額）</b></div><div class="v">${money(D.fin.income)}</div></div><div class="tile"><div class="k">奉獻款</div><div class="v">${money(D.fin.offering)}</div></div>
-    <div class="tile"><div class="k">進貨支出</div><div class="v">${money(D.fin.spend)}</div></div><div class="tile"><div class="k">結餘＝實際收入＋奉獻款−進貨支出</div><div class="v">${sgn(D.fin.income+D.fin.offering-D.fin.spend)}</div></div><div class="tile"><div class="k">應收（依畫記，參考）</div><div class="v" style="font-size:20px;color:var(--muted)">${money(D.fin.due)}</div></div></div>`;
+    <div class="tile"><div class="k">收入合計（實際收入＋奉獻款，未扣支出）</div><div class="v">${money(D.fin.income+D.fin.offering)}</div></div><div class="tile"><div class="k">進貨支出</div><div class="v">${money(D.fin.spend)}</div></div><div class="tile"><div class="k">結餘＝實際收入＋奉獻款−進貨支出</div><div class="v">${sgn(D.fin.income+D.fin.offering-D.fin.spend)}</div></div><div class="tile"><div class="k">應收（依畫記，參考）</div><div class="v" style="font-size:20px;color:var(--muted)">${money(D.fin.due)}</div></div></div>`;
   h+=`<div class="form-inline"><button class="btn sm pri" data-act="exportSem">下載這學期報表（Excel 可開）</button></div>`;
-  h+=`<h3>每週明細（${D.weeks.length} 週）</h3>`+(D.weeks.length?`<div class="tablebox"><table><thead><tr><th>週次</th><th class="r">進貨支出</th><th class="r">應收（參考）</th><th class="r">實際收入</th><th class="r">奉獻款</th><th class="r">結餘</th><th></th></tr></thead><tbody>
-    ${D.weeks.map(r=>`<tr><td>第 ${semWeekNo(sel,r.key)} 週・${esc(weekLabel(r.key))}</td><td class="r num">${money(r.spend)}</td><td class="r num">${money(r.due)}</td><td class="r num">${money(r.income)}</td><td class="r num">${money(r.offering)}</td><td class="r num">${sgn(r.income+r.offering-r.spend)}</td><td><button class="btn sm" data-act="gotoWeek" data-k="${esc(r.key)}">查看這週</button></td></tr>`).join("")}</tbody></table></div>`:`<div class="empty">這學期還沒有進貨或收入紀錄。</div>`);
+  h+=`<h3>每週明細（${D.weeks.length} 週）</h3>`+(D.weeks.length?`<div class="tablebox"><table><thead><tr><th>週次</th><th class="r">進貨支出</th><th class="r">應收（參考）</th><th class="r">實際收入</th><th class="r">奉獻款</th><th class="r">當週收入<br><small style="font-weight:500">實際收入＋奉獻款，未扣支出</small></th><th class="r">結餘</th><th></th></tr></thead><tbody>
+    ${D.weeks.map(r=>`<tr><td>第 ${semWeekNo(sel,r.key)} 週・${esc(weekLabel(r.key))}</td><td class="r num">${money(r.spend)}</td><td class="r num">${money(r.due)}</td><td class="r num">${money(r.income)}</td><td class="r num">${money(r.offering)}</td><td class="r num"><b>${money(r.income+r.offering)}</b></td><td class="r num">${sgn(r.income+r.offering-r.spend)}</td><td><button class="btn sm" data-act="gotoWeek" data-k="${esc(r.key)}">查看這週</button></td></tr>`).join("")}</tbody></table></div>`:`<div class="empty">這學期還沒有進貨或收入紀錄。</div>`);
   h+=`<h3>品項銷售（依畫記，${D.items.length} 項）</h3>`+(D.items.length?`<div class="tablebox"><table><thead><tr><th>品項</th><th class="r">數量</th><th class="r">金額</th></tr></thead><tbody>${D.items.map(x=>`<tr><td>${esc(x.name)}</td><td class="r num">${x.qty}</td><td class="r num">${money(x.amt)}</td></tr>`).join("")}</tbody></table></div>`:`<div class="empty">這學期沒有畫記。</div>`);
   const owe=D.stu.filter(x=>x.unpaid>0);
   h+=`<h3>學員點心費（${D.stu.length} 人${owe.length?`，${owe.length} 人還有未繳`:""}）</h3>`+(D.stu.length?`<div class="tablebox"><table><thead><tr><th>姓名</th><th>學號</th><th class="r">週數</th><th class="r">總金額</th><th class="r">未繳</th></tr></thead><tbody>${D.stu.map(x=>`<tr><td>${esc(x.name)}</td><td class="num">${esc(x.sid||"")}</td><td class="r num">${x.weeks}</td><td class="r num">${money(x.sum)}</td><td class="r num">${x.unpaid?`<span class="diff-bad">${money(x.unpaid)}</span>`:'<span class="diff-ok">0</span>'}</td></tr>`).join("")}</tbody></table></div>`:`<div class="empty">這學期沒有學員畫記。</div>`);
   return h}
 async function exportSem(){if(!S.dl){toast("這個檢視無法下載檔案");return}const sel=semList().find(x=>x.id===S.repSem);if(!sel)return;const D=semReportData(sel);const q=v=>`"${String(v??"").replace(/"/g,'""')}"`;
-  const rows=[[`${sel.name} 學期報表（${GRADE_NAME[S.grade]}）`,`${sel.start}～${sel.end}`].map(q).join(","),"",["每週明細","進貨支出","應收（參考）","實際收入","奉獻款","結餘"].map(q).join(",")];
-  D.weeks.forEach(r=>rows.push([weekLabel(r.key),r.spend,r.due,r.income,r.offering,r.income+r.offering-r.spend].map(q).join(",")));
-  rows.push(["合計",D.fin.spend,D.fin.due,D.fin.income,D.fin.offering,D.fin.income+D.fin.offering-D.fin.spend].map(q).join(","),"",["品項","數量","金額"].map(q).join(","));
+  const rows=[[`${sel.name} 學期報表（${GRADE_NAME[S.grade]}）`,`${sel.start}～${sel.end}`].map(q).join(","),"",["每週明細","進貨支出","應收（參考）","實際收入","奉獻款","當週收入（未扣支出）","結餘"].map(q).join(",")];
+  D.weeks.forEach(r=>rows.push([weekLabel(r.key),r.spend,r.due,r.income,r.offering,r.income+r.offering,r.income+r.offering-r.spend].map(q).join(",")));
+  rows.push(["合計",D.fin.spend,D.fin.due,D.fin.income,D.fin.offering,D.fin.income+D.fin.offering,D.fin.income+D.fin.offering-D.fin.spend].map(q).join(","),"",["品項","數量","金額"].map(q).join(","));
   D.items.forEach(x=>rows.push([x.name,x.qty,x.amt].map(q).join(",")));rows.push("",["姓名","學號","週數","總金額","未繳"].map(q).join(","));
   D.stu.forEach(x=>rows.push([x.name,x.sid,x.weeks,x.sum,x.unpaid].map(q).join(",")));
   try{await S.dl.save({filename:`${sel.name}學期報表_${GRADE_NAME[S.grade]}.csv`,data:"\ufeff"+rows.join("\n")});toast("已下載")}catch(e){if(e&&e.code!=="declined")toast("下載失敗")}}
@@ -1391,7 +1392,7 @@ async function exportFin(){
   const rows=[["週次","年級","類別","品項","數量","金額"].map(q).join(",")];
   for(const w of weeks)for(const [g,gl] of GR){if(S.grade!=="all"&&g!==S.grade)continue;const fs=finSummary(w,g);
     for(const x of purchList(w,g))rows.push([w.key,gl,"進貨支出",x.item,x.qty??"",x.amount].map(q).join(","));
-    if(fs.total||fs.spend){rows.push([w.key,gl,"實際收入","","",fs.income].map(q).join(","));rows.push([w.key,gl,"奉獻款","","",fs.offering].map(q).join(","));rows.push([w.key,gl,"結餘","","",fs.net].map(q).join(","))}}
+    if(fs.total||fs.spend){rows.push([w.key,gl,"實際收入","","",fs.income].map(q).join(","));rows.push([w.key,gl,"奉獻款","","",fs.offering].map(q).join(","));rows.push([w.key,gl,"當週收入（未扣支出）","","",fs.total].map(q).join(","));rows.push([w.key,gl,"結餘","","",fs.net].map(q).join(","))}}
   try{await S.dl.save({filename:`${S.grade==="all"?"":GRADE_NAME[S.grade]}財務報表_${ymd(new Date())}.csv`,data:"﻿"+rows.join("\n")});toast("已下載")}catch(e){if(e&&e.code!=="declined")toast("下載失敗")}
 }
 
