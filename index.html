@@ -657,7 +657,7 @@ const GUIDE={
     {tab:"receive",sel:"#bulkProd, "+TL("receive"),h:"一次加入很多品項",x:"把「品名, 價格, 有效日期」整段貼在這裡，或選 Excel 檔，按「加入品項」。會照貼上的順序排好，同樣的品項自動合併。"},
     {tab:"receive",sel:TL("receive"),h:"點收貨表",x:"點任何一格會跳出＋／−按鈕，也能直接打數字。每週填「本週進貨」「本週上架」，週間補貨填「週間再上架」，點完貨填「本週盤點」。灰色數字是自動帶入的上週盤點。紅底＝快過期，黃底＝庫存少於 30。"},
     {tab:"weekly",sel:TL("weekly"),h:"每週登記表",x:"點學員名字幫他畫記，收到錢後勾選已付款。「名單管理」可以匯入名單、設定點心服事者；「列印空白表」可以下載 A3 登記表。"},
-    {tab:"weekly",sel:'[data-act="copyUnpaid"][data-mode="names"], '+TL("weekly"),h:"複製還沒繳費的人",x:"按「複製所有人名」，就能把還沒繳費的人貼到 LINE 提醒大家。"},
+    {tab:"weekly",sel:'[data-act="copyUnpaid"][data-mode="names"], '+TL("weekly"),h:"複製還沒繳費的人",x:"按「複製弟兄」或「複製姊妹」，分開把還沒繳費的人貼到 LINE 提醒大家。"},
     {tab:"ranking",sel:TL("ranking"),h:"暢銷與未售出",x:"看這週賣得好的、沒賣出的、快過期的品項，都有複製按鈕。"},
     {tab:"finance",sel:TL("finance"),h:"財務報表",x:"看收入、奉獻款、進貨支出和結餘，也可以下載成 Excel。"},
     {tab:"semester",sel:"#semTab",h:"學期報表",x:"每學期的資料都留著：選「2026秋」「2027春」等學期，看整學期的收支、品項銷售、學員點心費，也可以下載。點心服事者看不到以前學期的資料。"},
@@ -670,7 +670,7 @@ const GUIDE={
     {tab:"receive",sel:TL("receive"),h:"點收貨表",x:"點任何一格會跳出＋／−按鈕，也能直接打數字。買回來的填「本週進貨」，拿到架上的填「本週上架」，週間補貨填「週間再上架」，點完貨填「本週盤點」。灰色數字是自動帶入的上週盤點，不用重打。"},
     {tab:"special",sel:TL("special"),h:"品項與特價",x:"新增品項、改價格、開特價、填有效日期（點日期就能改，按 ✕ 清除）。"},
     {tab:"weekly",sel:TL("weekly"),h:"每週登記表",x:"點學員名字就能幫他畫記；收到錢後勾選「已付款」。"},
-    {tab:"weekly",sel:'[data-act="copyUnpaid"][data-mode="names"], '+TL("weekly"),h:"複製還沒繳費的人",x:"按「複製所有人名」，貼到 LINE 提醒大家繳費。"},
+    {tab:"weekly",sel:'[data-act="copyUnpaid"][data-mode="names"], '+TL("weekly"),h:"複製還沒繳費的人",x:"按「複製弟兄」或「複製姊妹」，分開貼到 LINE 提醒大家繳費。"},
     {tab:"ranking",sel:TL("ranking"),h:"暢銷與未售出",x:"看哪些賣得好、哪些沒賣出、哪些快過期。"},
     {tab:"calc",sel:TL("calc"),h:"計算機",x:"點錢時用：輸入 1000 元幾張、500 元幾張……1 元幾個，會自動算出總金額，也可以複製結果。"},
     {sel:"#zoombar",h:"放大縮小、再看教學",x:"字太小就按 A＋，太大按 A−。想再看一次教學，按「教學」。"}]},
@@ -906,7 +906,7 @@ function viewWeekly(){
   h+=`<div class="subtabs" role="group">${[["entry","點名字輸入"],["grid","表格輸入"],["bill","收費總表"],["print","列印空白表"],["roster","名單管理"]].map(([k,l])=>`<button data-sub="${k}" aria-pressed="${S.weeklySub===k}">${l}</button>`).join("")}</div>`;
   h+=sampleBanner();
   if(S.weeklySub!=="bill"&&S.weeklySub!=="roster"){const paid=(S.week&&S.week.paid)||{};const un=gradeStudents().filter(st=>!paid[st.id]&&studentTotal(st.id).sum>0);
-    h+=`<div class="panel form-inline"><b>還沒繳費：${un.length} 人${un.length?"・"+money(un.reduce((a,st)=>a+studentTotal(st.id).sum,0)):""}</b>${un.length?`<button class="btn sm pri" data-act="copyUnpaid" data-g="all" data-mode="amt">複製未繳費名單（含金額）</button><button class="btn sm" data-act="copyUnpaid" data-g="all" data-mode="names">複製所有人名</button>`:`<span class="muted" style="font-size:13px">本週都繳清了（或還沒有畫記）</span>`}</div>`}
+    h+=`<div class="panel form-inline"><b>還沒繳費：${un.length} 人${un.length?"・"+money(un.reduce((a,st)=>a+studentTotal(st.id).sum,0)):""}</b>${un.length?(()=>{const nb=un.filter(st=>st.gender!=="姊妹").length,ns=un.length-nb;return `${nb?`<button class="btn sm pri" data-act="copyUnpaid" data-g="弟兄" data-mode="names">複製弟兄（${nb} 人）</button>`:""}${ns?`<button class="btn sm pri" data-act="copyUnpaid" data-g="姊妹" data-mode="names">複製姊妹（${ns} 人）</button>`:""}`})():`<span class="muted" style="font-size:13px">本週都繳清了（或還沒有畫記）</span>`}</div>`}
   if(S.weeklySub==="entry") h+=weeklyEntry();
   else if(S.weeklySub==="grid") h+=weeklyGrid();
   else if(S.weeklySub==="bill") h+=weeklyBill();
@@ -981,15 +981,15 @@ function unpaidPanel(){
     </div>`;
   };
   const any=gradeStudents().some(st=>!paid[st.id]&&studentTotal(st.id).sum>0);
-  return (any?`<div class="form-inline"><button class="btn pri sm" data-act="copyUnpaid" data-g="all" data-mode="amt">一次複製全部未收款名單（含金額）</button><button class="btn sm" data-act="copyUnpaid" data-g="all" data-mode="names">複製所有未繳費人名</button><span class="muted" style="font-size:13px">可直接貼到 LINE 提醒</span></div>`:"")+`<div class="grid2">${col("弟兄")}${col("姊妹")}</div><div id="copyFallback"></div>`;
+  return (any?`<p class="muted" style="margin:0;font-size:13px">弟兄、姊妹分開複製，可直接貼到 LINE 提醒。</p>`:"")+`<div class="grid2">${col("弟兄")}${col("姊妹")}</div><div id="copyFallback"></div>`;
 }
 function unpaidText(g,mode){
   const paid=(S.week&&S.week.paid)||{};
   const pick=gender=>gradeStudents().filter(s=>(s.gender==="姊妹")===(gender==="姊妹")).map(st=>({st,t:studentTotal(st.id).sum})).filter(x=>x.t>0&&!paid[x.st.id])
     .sort((a,b)=>Number(a.st.group)-Number(b.st.group)||String(a.st.sid||"").localeCompare(String(b.st.sid||"")));
-  const fmt=(gender,L)=>mode==="names"?L.map(x=>x.st.name).join("、"):`【${gender}尚未收款 ${L.length} 人，共 ${money(L.reduce((a,x)=>a+x.t,0))}】\n`+L.map(x=>`${x.st.name} ${money(x.t)}`).join("\n");
-  if(g!=="all") return fmt(g,pick(g));
+  const fmt=(gender,L)=>mode==="names"?`${gender}還沒繳費（${L.length} 人）：`+L.map(x=>x.st.name).join("、"):`【${gender}尚未收款 ${L.length} 人，共 ${money(L.reduce((a,x)=>a+x.t,0))}】\n`+L.map(x=>`${x.st.name} ${money(x.t)}`).join("\n");
   const head=`${S.grade==="all"?"":GRADE_NAME[S.grade]+" "}點心費 ${weekLabel(S.weekKey)}\n`;
+  if(g!=="all") return head+fmt(g,pick(g));
   if(mode==="names"){const A=[...pick("弟兄"),...pick("姊妹")];return head+`還沒繳費（${A.length} 人）：`+A.map(x=>x.st.name).join("、")}
   return head+["弟兄","姊妹"].map(x=>[x,pick(x)]).filter(([,L])=>L.length).map(([x,L])=>fmt(x,L)).join("\n\n");
 }
@@ -1293,7 +1293,7 @@ function viewFinance(){
             <tr><td>應收（依登記表，${fs.people} 人）</td><td class="r num">${money(fs.due)}</td></tr>
             <tr><td>已打勾收款</td><td class="r num">${money(fs.got)}</td></tr>
             <tr><td>本週實際收入</td><td class="r"><input class="cell" style="width:7em" type="number" inputmode="numeric" id="fin-inc-${g}" data-fininc="${g}" value="${finOf(S.week,g).income??""}" placeholder="${fs.got}"></td></tr>
-            <tr><td>未收${S.grade!=="all"&&fs.due-fs.got>0?` <button class="btn sm" data-act="copyUnpaid" data-g="all" data-mode="amt">複製名單＋金額</button> <button class="btn sm" data-act="copyUnpaid" data-g="all" data-mode="names">複製所有人名</button>`:""}</td><td class="r num ${fs.due-fs.income>0?"diff-bad":""}">${money(Math.max(0,fs.due-fs.income))}</td></tr>
+            <tr><td>未收${S.grade!=="all"&&fs.due-fs.got>0?` <button class="btn sm" data-act="copyUnpaid" data-g="弟兄" data-mode="names">複製弟兄</button> <button class="btn sm" data-act="copyUnpaid" data-g="姊妹" data-mode="names">複製姊妹</button>`:""}</td><td class="r num ${fs.due-fs.income>0?"diff-bad":""}">${money(Math.max(0,fs.due-fs.income))}</td></tr>
             <tr><td>奉獻款</td><td class="r"><input class="cell" style="width:7em" type="number" inputmode="numeric" id="fin-off-${g}" data-finoff="${g}" value="${finOf(S.week,g).offering??""}" placeholder="0"></td></tr>
           </tbody></table>
           <div class="netbox ${fs.net<0?"neg":""}"><span>本週結餘（收入＋奉獻 − 支出）</span><b class="num">${fs.net<0?"-":""}${money(Math.abs(fs.net))}</b></div>
