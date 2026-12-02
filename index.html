@@ -539,7 +539,7 @@ function openPad(cell){const pid=cell.dataset.pid,lk=cell.dataset.lk||"7F",fld=c
   const isBuy=!!cell.dataset.buyall,raw=rawStock(S.week,pid,lk),auto=fld==="open"&&raw.open==null?prevEnd(pid,lk):null;
   let v=isBuy?curLocs().reduce((a,l)=>a+Number(rawStock(S.week,pid,l).buy||0),0):(raw[fld]!=null?Number(raw[fld]):(auto!=null?auto:0));
   root.innerHTML=`<div class="np-bg" id="npBg"><div class="np" role="dialog" aria-modal="true" aria-label="輸入數量">
-    <div class="np-h"><b>${esc(p.name)}</b><span>${isBuy?"本週進貨（同一個窗口，不分樓層）":esc(locName(lk))+"・"+(NP_LABEL[fld]||"")}</span></div>
+    <div class="np-h"><b>${esc(p.name)}</b><span>${isBuy?"本週進貨":esc(locName(lk))+"・"+(NP_LABEL[fld]||"")}</span></div>
     ${auto!=null?`<p class="muted" style="margin:0;font-size:13px">灰色自動帶入的是 ${auto}，不用改就直接按「確定」。</p>`:""}
     <div class="np-row"><button type="button" class="np-b" data-np="-10">−10</button><button type="button" class="np-b" data-np="-1">−1</button>
       <input id="npVal" type="number" inputmode="numeric" value="${v}" aria-label="數量"><button type="button" class="np-b" data-np="1">＋1</button><button type="button" class="np-b" data-np="10">＋10</button></div>
@@ -691,7 +691,7 @@ function viewReceive(){
     T.buy+=pBuy;if(pStoreOn){T.store+=pStore;T.storeOn=true}
     rows+=`<tr class="${rowCls(p)}">
       <td class="stick"><b>${esc(p.name)}</b> ${p.onSpecial?'<span class="tag sale">特價</span>':""}<div class="muted" style="font-size:12px"><input class="date" type="date" id="exp-${pid}" data-exp="${pid}" value="${esc(p.expiry||"")}" title="有效日期（點一下可以改）">${p.expiry?`<button class="btn sm ghost xbtn" data-act="clearExp" data-pid="${pid}" title="清除有效日期" aria-label="清除有效日期">✕</button>`:""} ${expTag(p.expiry)}</div></td>
-      <td class="r lb buycol"><input class="cell" type="number" inputmode="numeric" readonly id="buy-${pid}" data-stock="buy" data-buyall="1" data-lk="${buyLoc(p)}" data-pid="${pid}" value="${anyBuy?pBuy:""}" placeholder="進貨" title="本週進貨（同一個窗口）" aria-label="${esc(p.name)} 本週進貨"></td>
+      <td class="r lb buycol"><input class="cell" type="number" inputmode="numeric" readonly id="buy-${pid}" data-stock="buy" data-buyall="1" data-lk="${buyLoc(p)}" data-pid="${pid}" value="${anyBuy?pBuy:""}" placeholder="進貨" title="本週進貨" aria-label="${esc(p.name)} 本週進貨"></td>
       ${locCells}
       <td class="r num lb">${si.open}</td><td class="r num">${si.recv||""}</td><td class="r num">${si.recv2||""}</td><td class="r num after"><b>${si.avail}</b></td><td class="r num">${si.close??'<span class="muted">—</span>'}</td>
       <td class="r num"><b>${si.sold??(si.partial?'<span class="tag sale">未點完</span>':'<span class="muted">—</span>')}</b></td>
@@ -705,12 +705,12 @@ function viewReceive(){
   }
   const sub=`<th class="r">上週盤點</th><th class="r">本週上架</th><th class="r">週間再上架</th><th class="r after">上架後庫存</th><th class="r">本週盤點</th>`;
   h+=`<p class="muted" style="margin:0;font-size:13px">表格往下滑時，上面的欄位名稱會一直留著；空白格裡的淡字也會提示要填什麼。</p><div class="tablebox recvbox"><table class="recv">
-    <thead><tr><th rowspan="2" class="stick">品項／有效日期</th><th rowspan="2" class="r lb buycol">本週進貨<br><small class="muted" style="font-weight:500">同一個窗口</small></th>${curLocs().map(lk=>`<th colspan="5" class="c lb loc">${locName(lk)}</th>`).join("")}<th colspan="7" class="c lb tot">${curLocs().length>1?"合計":"小計"}</th><th colspan="5" class="c lb">收費對帳</th></tr>
+    <thead><tr><th rowspan="2" class="stick">品項／有效日期</th><th rowspan="2" class="r lb buycol">本週進貨</th>${curLocs().map(lk=>`<th colspan="5" class="c lb loc">${locName(lk)}</th>`).join("")}<th colspan="7" class="c lb tot">${curLocs().length>1?"合計":"小計"}</th><th colspan="5" class="c lb">收費對帳</th></tr>
     <tr>${curLocs().map(()=>sub.replace('<th class="r">','<th class="r lb">')).join("")}<th class="r lb">上週盤點</th><th class="r">本週上架</th><th class="r">週間再上架</th><th class="r after">上架後庫存</th><th class="r">本週盤點</th><th class="r">售出</th><th class="r">總庫存</th><th class="r lb">單價</th><th class="r">應收（點貨）</th><th class="r">畫記數</th><th class="r">畫記金額</th><th class="r">畫記−售出</th></tr></thead>
     <tbody>${rows}</tbody>
     <tfoot><tr><td class="stick">合計</td><td class="r num lb">${T.buy}</td><td colspan="${curLocs().length*5}" class="lb"></td><td class="r num lb">${T.open}</td><td class="r num">${T.recv}</td><td class="r num">${T.recv2}</td><td class="r num">${T.open+T.recv+T.recv2}</td><td class="r num">${T.close}</td><td class="r num">${T.sold}</td><td class="r num">${T.storeOn?T.store:"—"}</td><td class="lb"></td><td class="r num">${money(T.due)}</td><td class="r num">${T.tally}</td><td class="r num">${money(T.tallyAmt)}</td><td class="r num">${T.tally-T.sold}</td></tr></tfoot>
   </table></div>
-  <p class="muted" style="margin:0;font-size:13px">「本週進貨」每個品項只有一格（同一個窗口進貨，不分樓層）；「上週盤點」只有上週點貨剩下、在架上的數量；「上架後庫存」＝上週盤點＋本週上架＋週間再上架（架上的總數）；「總庫存」＝本週進貨＋上週盤點＋本週上架＋週間再上架−本週售出（這週還沒填就接續上一次）。「未點完」表示有一區還沒填本週盤點。「畫記−售出」為負數代表有人拿了沒畫記（少收）。</p>`;
+  <p class="muted" style="margin:0;font-size:13px">「本週進貨」每個品項只有一格，不分樓層；「上週盤點」只有上週點貨剩下、在架上的數量；「上架後庫存」＝上週盤點＋本週上架＋週間再上架（架上的總數）；「總庫存」＝本週進貨＋上週盤點＋本週上架＋週間再上架−本週售出（這週還沒填就接續上一次）。「未點完」表示有一區還沒填本週盤點。「畫記−售出」為負數代表有人拿了沒畫記（少收）。</p>`;
   h+=addProductForm();
   return h;
 }
