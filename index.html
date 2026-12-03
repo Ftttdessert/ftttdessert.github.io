@@ -713,7 +713,7 @@ function describe(path,op,before,after,items){const [col,id]=path.split("/");
   if(path==="access/helpers")return "修改點心服事者權限";
   if(col==="config")return "修改生活組設定";
   return path}
-async function logAct({path,op,before,patch,after}){if(!S.rawDb||!S.me)return;
+async function logAct({path,op,before,patch,after}){if(!S.rawDb||!S.me||S.undoingSummary)return;
   try{let items=null,store={};
     if(op==="update"){items=leaves(patch,[],[]).map(([p,n])=>{const b=dig(before,p);return {p:p.join("/"),v:b.v,had:b.had,n:n}}).filter(it=>!(it.had&&JSON.stringify(it.v)===JSON.stringify(it.n)));if(!items.length||items.every(it=>/^(order|pastedAt|createdAt)$/.test(it.p)))return;store={items}}
     else{const big=JSON.stringify(before||after||{}).length>150000;store={before:big?null:(before||null)}}
@@ -732,8 +732,9 @@ async function undoLog(id){const L=await getLog(id);if(!L){toast("找不到這�
     else if(L.op==="add")await r.delete();
     else if(L.before)await r.set(L.before);
     else{toast("這筆資料太大，無法自動復原");return}
-    const mark={undone:true,undoneAt:new Date().toISOString(),undoneBy:S.myName||""};await S.rawDb.doc("logs/"+id).update(mark);
-    if(S.logs){const x=S.logs.find(l=>l.id===id);if(x)Object.assign(x,mark)}
+    // 復原後直接刪掉這筆紀錄
+    try{await S.rawDb.doc("logs/"+id).delete()}catch(e){console.warn(e)}
+    if(S.logs)S.logs=S.logs.filter(l=>l.id!==id);
     const b=document.getElementById("actBar");if(b)b.hidden=true;toast("已復原："+L.summary);render()}
   catch(e){handleWriteErr(e)}finally{S.undoingSummary=null}}
 async function loadLogs(){S.logsLoading=true;try{let docs;
@@ -741,7 +742,7 @@ async function loadLogs(){S.logsLoading=true;try{let docs;
     else docs=(await S.rawDb.collection("logs").get()).docs;
     S.logs=docs.map(d=>Object.assign({id:d.id},d.data())).filter(l=>S.isAdmin||l.uid===S.me).sort((a,b)=>String(b.at).localeCompare(String(a.at))).slice(0,400)}
   catch(e){console.warn(e);S.logs=[];toast("讀取操作紀錄失敗")}finally{S.logsLoading=false;render()}}
-function viewLog(){let h=`<div class="sechead"><h2>操作紀錄</h2><p>${S.isAdmin?"每一次修改都會記下是誰、什麼時候、改了什麼。按錯了可以按「復原」改回原本的數字。":"這裡是你自己的修改紀錄；按錯了可以按「復原」改回原本的數字。"}</p></div>`;
+function viewLog(){let h=`<div class="sechead"><h2>操作紀錄</h2><p>${S.isAdmin?"每一次修改都會記下是誰、什麼時候、改了什麼。按錯了可以按「復原」改回原本的數字，這筆紀錄也會一起消除。":"這裡是你自己的修改紀錄；按錯了可以按「復原」改回原本的數字，這筆紀錄也會一起消除。"}</p></div>`;
   if(!S.logs){if(!S.logsLoading)loadLogs();return h+`<div class="empty">正在讀取…</div>`}
   const people=[...new Set(S.logs.map(l=>(l.who||"")+"｜"+(l.role||"")))];
   let L=S.logs;if(S.isAdmin&&S.logWho)L=L.filter(l=>(l.who||"")+"｜"+(l.role||"")===S.logWho);
