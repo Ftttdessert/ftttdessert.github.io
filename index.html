@@ -1132,11 +1132,11 @@ function printableHTML(groupSel){
     const cols=[...mine,...Array(extra).fill(null)];
     const parts=[];for(let i=0;i<cols.length;i+=per)parts.push(cols.slice(i,i+per));
     parts.forEach((cs,pi)=>{
-      pages+=`<section class="page"><div class="ph"><span>${GRADE_NAME[gr]}　${esc(S.config.groups[gi-1]||"")}　點心登記表${parts.length>1?`（${pi+1}/${parts.length}）`:""}</span><span>週次：${esc(weekLabel(S.weekKey))}</span></div>
+      pages+=`<section class="page"><div class="ph"><span>${esc(S.config.groups[gi-1]||"")}　點心登記表${parts.length>1?`（${pi+1}/${parts.length}）`:""}</span><span>週次：${esc(weekLabel(S.weekKey))}</span></div>
       <table><thead>
-      <tr><th rowspan="2" class="c-item">品項</th><th rowspan="2" class="c-price">單價</th>${cs.map(st=>`<th style="white-space:nowrap;font-size:11px;letter-spacing:-.2px">${st?esc(st.sid||""):"學號"}</th>`).join("")}</tr>
-      <tr>${cs.map(st=>{if(!st)return `<th>姓名</th>`;const n=String(st.name||"").trim(),L=[...n].length;return `<th style="white-space:nowrap${L>=5?";font-size:8px":L===4?";font-size:10px":""}">${esc(n)}</th>`}).join("")}</tr></thead><tbody>
-      ${ps.map(p=>{const nm=(p.onSpecial?"＊":"")+String(p.name||"");const L=[...nm].length;return `<tr><td class="c-item" style="white-space:normal;word-break:break-all;line-height:1.2${L>10?";font-size:11px":L>7?";font-size:12px":""}">${esc(nm)}</td><td style="text-align:right">${money(weekPrice(p))}</td>${cs.map(()=>`<td class="blank"></td>`).join("")}</tr>`}).join("")}
+      <tr><th rowspan="2" class="c-item" style="text-align:center;vertical-align:middle">品項</th><th rowspan="2" class="c-price" style="text-align:center;vertical-align:middle">單價</th>${cs.map(st=>`<th style="white-space:nowrap;font-size:11px;letter-spacing:-.2px;text-align:center;vertical-align:middle">${st?esc(st.sid||""):""}</th>`).join("")}</tr>
+      <tr>${cs.map(st=>{if(!st)return `<th></th>`;const n=String(st.name||"").trim(),L=[...n].length;return `<th style="white-space:nowrap;text-align:center;vertical-align:middle${L>=5?";font-size:8px":L===4?";font-size:10px":""}">${esc(n)}</th>`}).join("")}</tr></thead><tbody>
+      ${ps.map(p=>{const nm=(p.onSpecial?"＊":"")+String(p.name||"");const L=[...nm].length;return `<tr><td class="c-item" style="text-align:center;white-space:normal;word-break:break-all;line-height:1.2${L>10?";font-size:11px":L>7?";font-size:12px":""}">${esc(nm)}</td><td style="text-align:center">${money(weekPrice(p))}</td>${cs.map(()=>`<td class="blank"></td>`).join("")}</tr>`}).join("")}
       <tr><td><b>小計</b></td><td></td>${cs.map(()=>`<td class="blank"></td>`).join("")}</tr>
       </tbody></table><p class="foot">請在自己名字那一欄、品項那一格用「正」字畫記，每拿一個畫一筆。新學員請寫在空白欄。${ps.some(p=>p.onSpecial)?"　＊為特價品項":""}</p></section>`;
     });
