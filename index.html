@@ -192,6 +192,7 @@ tr.totrow td{font-weight:900;background:var(--bg)}
 @media (max-width:600px){.weekbox{margin-left:0;width:100%;justify-content:space-between}.weekbox .lbl{min-width:0}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 .xbtn{padding:2px 7px;margin-left:4px;min-height:0;line-height:1.4}
+table.logtbl td{white-space:normal;vertical-align:top}table.logtbl td:nth-child(3){min-width:14em}
 .calcbox{display:flex;flex-direction:column;gap:10px;max-width:560px}
 .calcrow{display:grid;grid-template-columns:4.6em 48px minmax(60px,1fr) 48px 1.6em 5.5em;gap:8px;align-items:center}
 .calcrow .cd{font-weight:700;font-size:17px}.calcrow .np-b{min-height:48px;font-size:22px}
@@ -282,6 +283,7 @@ html,body{margin:0}
       <a href="#ranking">暢銷與未售出</a>
       <a href="#weekly">每週登記表</a>
       <a href="#calc">計算機</a>
+      <a href="#log" id="logTab">操作紀錄</a>
       <a href="#finance">財務報表</a>
       <a href="#semester" id="semTab" hidden>學期報表</a>
       <a href="#access" id="accessTab" hidden>權限設定</a>
@@ -414,9 +416,9 @@ function handleWriteErr(e){
 async function productSet(id,data){try{await S.db.doc("products/"+id).update(data)}catch(e){handleWriteErr(e)}}
 
 /* ---------- routing ---------- */
-const TABS=["receive","special","ranking","weekly","calc","finance","semester","access"];
+const TABS=["receive","special","ranking","weekly","calc","log","finance","semester","access"];
 const ADMIN_TABS=["finance","semester","access"];
-const ALL_TABS_OK=["finance","semester","access","calc"];
+const ALL_TABS_OK=["finance","semester","access","calc","log"];
 function readHash(){const h=location.hash.replace("#","");S.tab=TABS.includes(h)?h:"receive";if(S.grade==="all"&&!ALL_TABS_OK.includes(S.tab))S.tab="finance";if(ADMIN_TABS.includes(S.tab)&&!S.isAdmin)S.tab="receive";document.querySelectorAll("#tabs a").forEach(a=>a.setAttribute("aria-current",a.getAttribute("href")==="#"+S.tab?"page":"false"));render()}
 window.addEventListener("hashchange",readHash);
 
@@ -643,7 +645,7 @@ function openPad(cell){const pid=cell.dataset.pid,lk=cell.dataset.lk||"7F",fld=c
   padCur={pid,lk,fld,isBuy,cellId:cell.id};
   document.getElementById("npName").textContent=p.name;
   document.getElementById("npSub").textContent=isBuy?(fld==="final"?"學期總盤點（倉庫＋架上全部）":"本週進貨"):locName(lk)+"・"+(NP_LABEL[fld]||"");
-  const hint=isBuy&&fld==="final"&&!anyF?"先帶入目前的總庫存，請照實際點到的數量修改。":auto!=null?`自動帶入的是 ${auto}，不用改就直接按「確定」。`:"";
+  const hint=isBuy&&fld==="final"&&!anyF?"先帶入目前的總庫存，請照實際點到的數量修改。":auto!=null?`這是自動帶入的上週盤點，不用確認；數字不對才需要改。`:"";
   const hp=document.getElementById("npHint");hp.textContent=hint;hp.hidden=!hint;
   inp.value=v==null?"":v;inp.placeholder="0";
   // 直接在點擊當下聚焦，手機鍵盤才會馬上跳出
@@ -677,6 +679,79 @@ function helpOpen(){try{return localStorage.getItem("showHelp")==="1"}catch(e){r
 function applyHelp(){document.body.classList.toggle("show-help",helpOpen());document.querySelectorAll(".helpbtn").forEach(b=>{b.textContent=helpOpen()?"收起說明":"說明";b.setAttribute("aria-expanded",String(helpOpen()))})}
 document.addEventListener("click",e=>{const b=e.target.closest&&e.target.closest("[data-help]");if(!b)return;try{localStorage.setItem("showHelp",helpOpen()?"0":"1")}catch(err){}applyHelp()});
 setTimeout(applyHelp,0);
+/* ---------- 操作紀錄：每一次修改都記下是誰、改了什麼，可以復原 ---------- */
+const LOGGED=p=>/^(weeks|products|students|config)\//.test(p)||p==="access/helpers";
+async function safeGet(r){try{const s=await r.get();return s.exists?s.data():null}catch(e){return null}}
+const isObj=v=>v&&typeof v==="object"&&!Array.isArray(v)&&Object.keys(v).length>0;
+function leaves(obj,path,out){for(const k of Object.keys(obj||{})){const v=obj[k],p=path.concat(k);if(isObj(v))leaves(v,p,out);else out.push([p,v===undefined?null:v])}return out}
+function dig(o,p){let x=o;for(const k of p){if(x==null||typeof x!=="object"||!(k in x))return {had:false,v:null};x=x[k]}return {had:true,v:x===undefined?null:x}}
+function wrapLogDb(db){
+  const wrapDoc=(p,r)=>LOGGED(p)?Object.assign({},r,{
+    set:async(data,o)=>{const b=await safeGet(r);const res=await (o?r.set(data,o):r.set(data));if(!(p.startsWith("weeks/")&&!b))logAct({path:p,op:b?"replace":"add",before:b,after:data});return res},
+    update:async patch=>{const b=await safeGet(r);const res=await r.update(patch);logAct({path:p,op:"update",before:b||{},patch});return res},
+    delete:async()=>{const b=await safeGet(r);const res=await r.delete();if(b)logAct({path:p,op:"delete",before:b});return res}}):r;
+  return {doc:p=>wrapDoc(p,db.doc(p)),collection:c=>{const col=db.collection(c);if(!LOGGED(c+"/x"))return col;
+    return Object.assign({},col,{doc:id=>wrapDoc(c+"/"+id,col.doc(id)),add:async data=>{const ref=await col.add(data);logAct({path:c+"/"+ref.id,op:"add",before:null,after:data});return ref}})}}}
+function myRole(){return S.isAdmin?"管理者":S.lockGrade?"點心服事者":"學員"}
+function nm(kind,id){const L=kind==="p"?S.products:S.students;const x=L.find(y=>y.id===id);return x?x.name:"（已刪除）"}
+const FIELD_NAME={price:"原價",specialPrice:"特價價格",onSpecial:"特價",active:"販售中",expiry:"有效日期",name:"名稱",perTally:"庫存換算",unitDiff:"庫存單位不同",grade:"年級",group:"生活組",sid:"學號",gender:"弟兄/姊妹"};
+const fmtV=v=>v==null?"空白":typeof v==="boolean"?(v?"是":"否"):typeof v==="object"?"…":String(v);
+function describe(path,op,before,after,items){const [col,id]=path.split("/");
+  if(col==="weeks"){const W=weekLabel(id);if(!items||!items.length)return W+" 建立週次";
+    const one=it=>{const p=it.p.split("/");
+      if(p[0]==="stock")return `點收貨表 ${nm("p",p[1])}${p[2]&&p[3]?(NP_LABEL[p[3]]&&!["buy","final"].includes(p[3])?" "+locName(p[2]):""):""} ${NP_LABEL[p[3]]||(p[3]==="final"?"學期總盤點":p[3]||"")}：${fmtV(it.v)} → ${fmtV(it.n)}`;
+      if(p[0]==="tallies")return `登記 ${nm("s",p[1])} ${p[2]?nm("p",p[2]):""}：${fmtV(it.v)} → ${fmtV(it.n)}`;
+      if(p[0]==="paid")return `${nm("s",p[1])} ${it.n?"標為已付款":"取消已付款"}`;
+      if(p[0]==="finance")return `財務（${GRADE_NAME[p[1]]||p[1]}）${p[2]==="income"?"本週實際收入":p[2]==="offering"?"奉獻款":p[2]==="purchases"?"進貨支出":p[2]||""}：${fmtV(it.v)} → ${fmtV(it.n)}`;
+      if(p[0]==="prices")return `本週價格 ${nm("p",p[1])}：${fmtV(it.v)} → ${fmtV(it.n)}`;
+      return p.join(" ")};
+    return W+" "+items.slice(0,3).map(one).join("；")+(items.length>3?`；等 ${items.length} 項`:"")}
+  const nameOfDoc=(after&&after.name)||(before&&before.name)||nm(col==="products"?"p":"s",id);
+  if(col==="products"||col==="students"){const k=col==="products"?"品項":"學員";
+    if(op==="add")return `新增${k} ${nameOfDoc}`;if(op==="delete")return `刪除${k} ${nameOfDoc}`;
+    return `${k} ${nameOfDoc}：`+(items||[]).slice(0,3).map(it=>`${FIELD_NAME[it.p]||it.p} ${fmtV(it.v)} → ${fmtV(it.n)}`).join("；")}
+  if(path==="access/helpers")return "修改點心服事者權限";
+  if(col==="config")return "修改生活組設定";
+  return path}
+async function logAct({path,op,before,patch,after}){if(!S.rawDb||!S.me)return;
+  try{let items=null,store={};
+    if(op==="update"){items=leaves(patch,[],[]).map(([p,n])=>{const b=dig(before,p);return {p:p.join("/"),v:b.v,had:b.had,n:n}}).filter(it=>!(it.had&&JSON.stringify(it.v)===JSON.stringify(it.n)));if(!items.length||items.every(it=>/^(order|pastedAt|createdAt)$/.test(it.p)))return;store={items}}
+    else{const big=JSON.stringify(before||after||{}).length>150000;store={before:big?null:(before||null)}}
+    const entry=Object.assign({at:new Date().toISOString(),uid:S.me,who:S.myName||"",role:myRole(),path,op,summary:(S.undoingSummary?"復原："+S.undoingSummary:describe(path,op,before,after,items))},store);
+    const ref=await S.rawDb.collection("logs").add(entry);
+    if(S.logs)S.logs.unshift(Object.assign({id:ref.id},entry));
+    if(!S.undoingSummary)showActBar(ref.id,entry.summary)}catch(e){console.warn("log",e)}}
+function showActBar(id,summary){let b=document.getElementById("actBar");if(!b){b=document.createElement("div");b.id="actBar";b.className="undobar";document.body.appendChild(b)}
+  b.innerHTML=`<span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">已儲存：${esc(summary)}</span><button type="button" class="btn sm pri" data-act="undoLog" data-id="${esc(id)}">↩ 復原</button>`;b.hidden=false;
+  clearTimeout(showActBar._t);showActBar._t=setTimeout(()=>{b.hidden=true},8000)}
+async function getLog(id){if(S.logs){const x=S.logs.find(l=>l.id===id);if(x)return x}const d=await S.rawDb.doc("logs/"+id).get();return d.exists?Object.assign({id},d.data()):null}
+async function undoLog(id){const L=await getLog(id);if(!L){toast("找不到這筆紀錄");return}if(L.undone){toast("這筆已經復原過了");return}
+  S.undoingSummary=L.summary;
+  try{const r=S.db.doc(L.path);
+    if(L.op==="update"){const patch={};for(const it of L.items||[]){const p=it.p.split("/");let o=patch;for(let i=0;i<p.length-1;i++){o[p[i]]=o[p[i]]||{};o=o[p[i]]}o[p[p.length-1]]=it.had?it.v:null}await r.update(patch)}
+    else if(L.op==="add")await r.delete();
+    else if(L.before)await r.set(L.before);
+    else{toast("這筆資料太大，無法自動復原");return}
+    const mark={undone:true,undoneAt:new Date().toISOString(),undoneBy:S.myName||""};await S.rawDb.doc("logs/"+id).update(mark);
+    if(S.logs){const x=S.logs.find(l=>l.id===id);if(x)Object.assign(x,mark)}
+    const b=document.getElementById("actBar");if(b)b.hidden=true;toast("已復原："+L.summary);render()}
+  catch(e){handleWriteErr(e)}finally{S.undoingSummary=null}}
+async function loadLogs(){S.logsLoading=true;try{let docs;
+    if(window.FB&&window.FB.fs){const c=window.FB.fs.collection("logs");const q=S.isAdmin?c.orderBy("at","desc").limit(400):c.where("uid","==",S.me);docs=(await q.get()).docs}
+    else docs=(await S.rawDb.collection("logs").get()).docs;
+    S.logs=docs.map(d=>Object.assign({id:d.id},d.data())).filter(l=>S.isAdmin||l.uid===S.me).sort((a,b)=>String(b.at).localeCompare(String(a.at))).slice(0,400)}
+  catch(e){console.warn(e);S.logs=[];toast("讀取操作紀錄失敗")}finally{S.logsLoading=false;render()}}
+function viewLog(){let h=`<div class="sechead"><h2>操作紀錄</h2><p>${S.isAdmin?"每一次修改都會記下是誰、什麼時候、改了什麼。按錯了可以按「復原」改回原本的數字。":"這裡是你自己的修改紀錄；按錯了可以按「復原」改回原本的數字。"}</p></div>`;
+  if(!S.logs){if(!S.logsLoading)loadLogs();return h+`<div class="empty">正在讀取…</div>`}
+  const people=[...new Set(S.logs.map(l=>(l.who||"")+"｜"+(l.role||"")))];
+  let L=S.logs;if(S.isAdmin&&S.logWho)L=L.filter(l=>(l.who||"")+"｜"+(l.role||"")===S.logWho);
+  h+=`<div class="form-inline">${S.isAdmin?`<label>誰<select id="logWho"><option value="">全部的人</option>${people.map(p=>`<option value="${esc(p)}" ${S.logWho===p?"selected":""}>${esc(p.replace("｜","（")+"）")}</option>`).join("")}</select></label>`:""}<button class="btn sm" data-act="logReload">重新整理</button><span class="muted" style="font-size:13px">最近 ${L.length} 筆</span></div>`;
+  if(!L.length)return h+`<div class="empty">還沒有紀錄。</div>`;
+  const t=s=>{const d=new Date(s);return `${d.getMonth()+1}/${d.getDate()} ${String(d.getHours()).padStart(2,"0")}:${String(d.getMinutes()).padStart(2,"0")}`};
+  h+=`<div class="tablebox"><table class="logtbl"><thead><tr><th>時間</th><th>誰</th><th>做了什麼</th><th></th></tr></thead><tbody>${L.map(l=>`<tr${l.undone?' style="opacity:.55"':""}><td class="num">${esc(t(l.at))}</td><td><b>${esc(l.who||"（未命名）")}</b><div class="muted" style="font-size:12px">${esc(l.role||"")}</div></td><td>${esc(l.summary||"")}</td>
+    <td>${l.undone?`<span class="tag off">已復原${l.undoneBy?"（"+esc(l.undoneBy)+"）":""}</span>`:(S.isAdmin||l.uid===S.me)?`<button class="btn sm" data-act="undoLog" data-id="${esc(l.id)}">↩ 復原</button>`:""}</td></tr>`).join("")}</tbody></table></div>`;
+  return h}
+document.addEventListener("change",e=>{if(e.target.id==="logWho"){S.logWho=e.target.value;e.target.blur();render()}});
 /* ---------- 畫面放大縮小 ---------- */
 function setZoom(z){z=Math.max(.7,Math.min(1.6,Math.round(z*10)/10));try{localStorage.setItem("zoom",String(z))}catch(e){}
   const mn=document.getElementById("main");if(mn)mn.style.zoom=z;const hd=document.querySelector("header.top");if(hd)hd.style.zoom=z;const v=document.getElementById("zoomVal");if(v)v.textContent=Math.round(z*100)+"%"}
@@ -772,6 +847,7 @@ function render(){
   else if(S.tab==="finance") h+=viewFinance();
   else if(S.tab==="semester") h+=viewSemReport();
   else if(S.tab==="calc") h+=viewCalc();
+  else if(S.tab==="log") h+=viewLog();
   else h+=viewWeekly();
   m.innerHTML=`<div class="sec">${h}</div>`;
   // 每頁的說明先收起來，按「說明」才展開
@@ -794,7 +870,7 @@ function sampleBanner(){
 /* ===== 點收貨表 ===== */
 function viewReceive(){
   const ps=activeProducts();
-  let h=`<div class="sechead"><h2>點收貨表 <span class="tag ${S.grade==="2"?"sis":S.grade==="1"?"bro":"off"}">${GRADE_NAME[S.grade]}</span></h2><p>${S.grade==="2"?"二年級只有六樓。":S.grade==="1"?"一年級有七樓、地下室，分開填，右邊自動合計。":"這裡是一年級（七樓、地下室）＋二年級（六樓）的合計，也可以直接填。"}灰色數字是自動帶入的「上週盤點」（架上剩下的），不用重打。<b>點任何一格，會跳出加減按鈕，也可以直接打數字。</b>買回來的填「本週進貨」，拿到架上的填「本週上架」，週間又補貨的填「週間再上架」；「上架後庫存」＝上週盤點＋本週上架＋週間再上架，「總庫存」＝本週進貨＋上週盤點＋本週上架＋週間再上架−本週售出，都會自動算；這週還沒填的品項，會接續顯示上一次的總庫存。點完貨填「本週盤點」，售出＝上架後庫存−本週盤點。第一次使用時，請把庫存原本有的數量也填進「本週進貨」。</p></div>`;
+  let h=`<div class="sechead"><h2>點收貨表 <span class="tag ${S.grade==="2"?"sis":S.grade==="1"?"bro":"off"}">${GRADE_NAME[S.grade]}</span></h2><p>${S.grade==="2"?"二年級只有六樓。":S.grade==="1"?"一年級有七樓、地下室，分開填，右邊自動合計。":"這裡是一年級（七樓、地下室）＋二年級（六樓）的合計，也可以直接填。"}「上週盤點」會自動帶入上週點完剩下的數量，不用再確認。<b>點任何一格，會跳出加減按鈕，也可以直接打數字。</b>買回來的填「本週進貨」，拿到架上的填「本週上架」，週間又補貨的填「週間再上架」；「上架後庫存」＝上週盤點＋本週上架＋週間再上架，「總庫存」＝本週進貨＋上週盤點＋本週上架＋週間再上架−本週售出，都會自動算；這週還沒填的品項，會接續顯示上一次的總庫存。點完貨填「本週盤點」，售出＝上架後庫存−本週盤點。第一次使用時，請把庫存原本有的數量也填進「本週進貨」。</p></div>`;
   h+=sampleBanner();
   h+=`<p class="muted" style="margin:0;font-size:13px"><span style="display:inline-block;width:12px;height:12px;background:var(--bad-soft);border:1px solid var(--line);vertical-align:-1px"></span> 紅底＝30 天內到期或已過期　<span style="display:inline-block;width:12px;height:12px;background:var(--sale-soft);border:1px solid var(--line);vertical-align:-1px"></span> 黃底＝總庫存少於 30 個</p>`;
   const exp=ps.filter(p=>{const d=daysUntil(p.expiry);return d!=null&&d<30});
@@ -812,7 +888,7 @@ function viewReceive(){
     const pid=esc(p.id);let pBuy=0,pStore=0,pStoreOn=false;
     const stCell=v=>v==null?'<span class="muted">—</span>':`<b class="${v<0?"diff-bad":""}">${v}</b>`;
     const locCells=curLocs().map(lk=>{const raw=rawStock(S.week,p.id,lk),pe=prevEnd(p.id,lk),sl=storeLeft(p.id,lk);pBuy+=Number(raw.buy||0);if(sl!=null){pStore+=sl;pStoreOn=true}
-      return `<td class="r lb"><input class="cell" type="number" inputmode="numeric" readonly id="${lk}-open-${pid}" data-stock="open" data-lk="${lk}" data-pid="${pid}" value="${raw.open??""}" placeholder="${pe??0}" title="上週盤點（灰色為自動帶入）" aria-label="${esc(p.name)} 上週盤點"></td>
+      return `<td class="r lb"><input class="cell" type="number" inputmode="numeric" readonly id="${lk}-open-${pid}" data-stock="open" data-lk="${lk}" data-pid="${pid}" value="${raw.open??(pe??"")}" placeholder="0" title="上週盤點（自動帶入上週的盤點，不用再確認）" aria-label="${esc(p.name)} 上週盤點"></td>
         <td class="r"><input class="cell" type="number" inputmode="numeric" readonly id="${lk}-recv-${pid}" data-stock="recv" data-lk="${lk}" data-pid="${pid}" value="${raw.recv??""}" placeholder="上架" title="本週上架" aria-label="${esc(p.name)} 本週上架"></td>
         <td class="r"><input class="cell" type="number" inputmode="numeric" readonly id="${lk}-recv2-${pid}" data-stock="recv2" data-lk="${lk}" data-pid="${pid}" value="${raw.recv2??""}" placeholder="再上架" title="週間再上架" aria-label="${esc(p.name)} 週間再上架"></td>
         <td class="r num after"><b>${locAvail(p.id,lk)}</b></td>
@@ -1462,6 +1538,8 @@ document.addEventListener("click",async e=>{
   else if(act==="exportBill")exportBill();
   else if(act==="exportFin")exportFin();
   else if(act==="exportSem")exportSem();
+  else if(act==="undoLog"){a.disabled=true;await undoLog(a.dataset.id)}
+  else if(act==="logReload"){S.logs=null;render()}
   else if(act==="calcClear"){if(confirm("要清除全部數量嗎？")){S.calc={};calcSave();render()}}
   else if(act==="calcCopy"){const c=calcState();const L=DENOMS.filter(([d])=>Number(c[d])).map(([d,u])=>`${d} 元 × ${c[d]} ${u} = ${money(d*c[d])}`);copyText(`點錢結果（${weekLabel(S.weekKey)}）\n`+(L.join("\n")||"（沒有輸入）")+`\n總金額：${money(calcTotal())}`)}
   else if(act==="showCode"){S.showCodeForm=true;render()}
@@ -1748,9 +1826,9 @@ async function boot(){
   const timer=setTimeout(()=>{if(!S.ready){S.ready=true;render()}},10000);
   let db=null;try{db=await (window.claude&&window.claude.use?window.claude.use("db"):null)}catch(e){}
   try{S.dl=await (window.claude&&window.claude.use?window.claude.use("downloads"):null)}catch(e){}
-  S.db=db;
+  S.rawDb=db;S.db=db?wrapLogDb(db):null;
   let user=null;try{user=await (window.claude&&window.claude.use?window.claude.use("user"):null)}catch(e){}
-  S.user=user;
+  S.user=user;try{S.myName=user&&user.name?user.name():""}catch(e){S.myName=""}
   if(user){try{S.me=await user.id();S.isAdmin=!!((await user.isOwner())||(await user.canEdit()))}catch(e){S.isAdmin=false}}
   applyAccess();
   if(!db){clearTimeout(timer);S.ready=true;readHash();subscribeWeek();return}
