@@ -321,7 +321,18 @@ function ymd(d){return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate
 function mondayOf(d){const x=new Date(d.getFullYear(),d.getMonth(),d.getDate());const w=(x.getDay()+2)%7;x.setDate(x.getDate()-w);return x}
 function parseYmd(s){const [y,m,d]=s.split("-").map(Number);return new Date(y,m-1,d)}
 function addDays(s,n){const d=parseYmd(s);d.setDate(d.getDate()+n);return ymd(d)}
-function weekLabel(k){const a=parseYmd(k),b=parseYmd(addDays(k,6));return `${a.getMonth()+1}/${a.getDate()}（五）– ${b.getMonth()+1}/${b.getDate()}（四）`}
+/* 學期第一天不是週五：選「照常」＝第一天到週四自成一週；選「延到下週再收費」＝這幾天併到下一週。前面幾天算上學期最後一週 */
+const dow=x=>parseYmd(x).getDay();
+function breaks(){return ((typeof S!=="undefined"&&S.semesters)||[]).filter(x=>x.start&&dow(x.start)!==5).map(x=>({b:x.start,f:ymd(mondayOf(parseYmd(x.start))),defer:!!x.defer}))}
+function firstKey(x){if(!x||!x.start)return null;if(dow(x.start)===5)return x.start;return x.defer?addDays(ymd(mondayOf(parseYmd(x.start))),7):x.start}
+function semFirst(x){return x.auto?ymd(mondayOf(parseYmd(x.start))):firstKey(x)}
+function weekFrom(k){const z=breaks().find(y=>y.defer&&addDays(y.f,7)===k);return z?z.b:k}
+function nextKey(k){const fri=addDays(ymd(mondayOf(parseYmd(k))),7);const z=breaks().find(y=>!y.defer&&y.b>k&&y.b<fri);return z?z.b:fri}
+function prevKey(k){if(dow(k)!==5)return ymd(mondayOf(parseYmd(k)));const p=addDays(k,-7);const z=breaks().find(y=>!y.defer&&y.b>p&&y.b<k);return z?z.b:p}
+function weekEnd(k){const n=nextKey(k);const z=breaks().find(y=>y.b>k&&y.b<n);return addDays(z?z.b:n,-1)}
+function weekKeyOf(d){const k=ymd(mondayOf(d)),ds=ymd(d);const z=breaks().find(y=>y.f===k&&ds>=y.b);return z?(z.defer?addDays(k,7):z.b):k}
+const todayKey=()=>weekKeyOf(new Date());
+function weekLabel(k){const W="日一二三四五六",f=x=>{const d=parseYmd(x);return `${d.getMonth()+1}/${d.getDate()}（${W[d.getDay()]}）`};return f(weekFrom(k))+"– "+f(weekEnd(k))}
 function toast(msg){const t=$("#toast");t.textContent=msg;t.hidden=false;clearTimeout(toast._t);toast._t=setTimeout(()=>t.hidden=true,2200)}
 function numOrNull(v){if(v===""||v==null)return null;const n=Number(v);return isFinite(n)?n:null}
 function daysUntil(s){if(!s)return null;const today=new Date();const a=new Date(today.getFullYear(),today.getMonth(),today.getDate());return Math.round((parseYmd(s)-a)/86400000)}
@@ -375,9 +386,9 @@ const _cnt=new WeakMap();
 function countedLoc(w,lk){const st=w&&w.stock;if(!st)return false;let m=_cnt.get(st);if(!m){m={};_cnt.set(st,m)}if(m[lk]==null){m[lk]=false;for(const pid of Object.keys(st)){if(rawStock(w,pid,lk).close!=null){m[lk]=true;break}}}return m[lk]}
 function closeOf(w,pid,lk,r){r=r||rawStock(w,pid,lk);if(r.close!=null)return Number(r.close);return countedLoc(w,lk)?0:null}
 function endOfP(w,pid,lk){const f=finalOf(w,pid);if(f)return lk===f.lk?f.v:0;const r=rawStock(w,pid,lk);if(r.close==null&&countedLoc(w,lk))return 0;return endOf(r)}
-function isLastWeek(key){const sm=semOf(key)||autoSemRange(addDays(key,3));return sm.end>=key&&sm.end<=addDays(key,6)}
+function isLastWeek(key){const sm=semOf(key)||autoSemRange(addDays(key,3));return sm.end>=key&&sm.end<=weekEnd(key)}
 /* 學期第一週：學期結束後剩下的點心投奉獻款，數量會變，所以「上週盤點」改成「學期初盤點」要實際點，不自動帶入 */
-function isFirstWeek(key){if(!key)return false;const f=x=>x&&x.start&&key===ymd(mondayOf(parseYmd(x.start)));return S.semesters.some(f)||(!semOf(key)&&f(autoSemRange(addDays(key,3))))}
+function isFirstWeek(key){if(!key)return false;if(S.semesters.some(x=>key===firstKey(x)))return true;if(semOf(key))return false;const r=autoSemRange(addDays(key,3));return key===ymd(mondayOf(parseYmd(r.start)))}
 const openLbl=()=>isFirstWeek(S.weekKey)?"學期初盤點":"上週盤點";
 function prevEnd(pid,lk){if(isFirstWeek(S.weekKey))return null;return endOfP(S.prevWeek,pid,lk)}
 function locOpen(pid,lk){const s=rawStock(S.week,pid,lk);return s.open!=null?Number(s.open):prevEnd(pid,lk)}
@@ -439,12 +450,12 @@ function subscribeWeek(){
   if(!S.db){render();return}
   const key=S.weekKey;
   unWeek=S.db.doc("weeks/"+key).onSnapshot(snap=>{if(key!==S.weekKey)return;S.weekExists=snap.exists;S.week=snap.exists?snap.data():null;renderSoon()},e=>console.error(e));
-  const pk=addDays(key,-7),fl=weekFloor();
+  const pk=prevKey(key),fl=weekFloor();
   if(fl&&pk<fl){S.prevWeek=carryWeek();render()}
   else S.db.doc("weeks/"+pk).get().then(s=>{if(key!==S.weekKey)return;S.prevWeek=s.exists?s.data():null;renderSoon()}).catch(()=>{});
   render();
 }
-function todaySem(){return semOf(ymd(mondayOf(new Date())))}
+function todaySem(){return semOf(todayKey())}
 function accValid(a){if(!a||(a.grade!=="1"&&a.grade!=="2"))return false;if(!a.sem)return true;const cur=todaySem();return !cur||cur.id===a.sem}
 function semName(id){const x=S.semesters.find(y=>y.id===id);return x?x.name:"之前的學期"}
 function grantEntry(g){const cur=todaySem();return cur?{grade:g,sem:cur.id}:{grade:g}}
@@ -455,30 +466,30 @@ function applyAccess(){
   applyGrade();
 }
 /* ---------- semesters ---------- */
-function semOf(key){const end=addDays(key,6);return S.semesters.find(x=>x.start&&x.end&&x.start<=end&&x.end>=key)||null}
-function semWeekNo(sem,key){const a=mondayOf(parseYmd(sem.start));return Math.floor((parseYmd(key)-a)/(7*86400000))+1}
-function inSem(sem,key){return !sem||(key>=ymd(mondayOf(parseYmd(sem.start)))&&key<=sem.end)}
+function semOf(key){const end=weekEnd(key);return S.semesters.find(x=>x.start&&x.end&&x.start<=end&&x.end>=key)||null}
+function semWeekNo(sem,key){const a=semFirst(sem);if(!a||key<=a)return 1;let n=1,k=a;while(k<key&&n<80){k=nextKey(k);n++}return n}
+function inSem(sem,key){return !sem||(key>=semFirst(sem)&&key<=sem.end)}
 /* ---------- 學期：自動命名、點心服事者只看得到本學期 ---------- */
 function autoSemName(d){const y=Number(String(d).slice(0,4)),m=Number(String(d).slice(5,7));return m>=8?y+"秋":m===1?(y-1)+"秋":y+"春"}
 function autoSemRange(d){const y=Number(String(d).slice(0,4)),m=Number(String(d).slice(5,7));if(m>=8)return {start:y+"-08-01",end:(y+1)+"-01-31"};if(m===1)return {start:(y-1)+"-08-01",end:y+"-01-31"};return {start:y+"-02-01",end:y+"-07-31"}}
 function semLabel(x){return (x&&x.name)||autoSemName(x.start)}
-function weekFloor(){if(S.isAdmin)return null;const cur=todaySem()||autoSemRange(ymd(new Date()));return ymd(mondayOf(parseYmd(cur.start)))}
+function weekFloor(){if(S.isAdmin)return null;return curSemFloor()}
 function clampWeek(){const f=weekFloor();if(f&&S.weekKey<f){S.weekKey=f;subscribeWeek()}}
 /* 學期清單：學期設定裡的學期，再加上沒被涵蓋的週次自動分成「年＋秋／春」 */
-function semList(){const L=S.semesters.map(x=>({id:x.id,name:semLabel(x),start:x.start,end:x.end,note:x.note||""}));
+function semList(){const L=S.semesters.map(x=>({id:x.id,name:semLabel(x),start:x.start,end:x.end,note:x.note||"",defer:!!x.defer}));
   for(const w of (S.allWeeks||[])){if(!w.key||L.some(x=>inSem(x,w.key)))continue;const r=autoSemRange(addDays(w.key,3));const nm=autoSemName(r.start);if(!L.some(x=>x.id==="auto-"+nm))L.push({id:"auto-"+nm,name:nm,start:r.start,end:r.end,auto:true})}
   return L.sort((a,b)=>a.start.localeCompare(b.start))}
 /* ---------- 不是管理者：只讀本學期的週次（資料庫也只開放這些） ---------- */
 let semWeekUnsubs=[],semWeekFloorKey=null;
 function subscribeSemWeeks(){if(S.isAdmin||!S.db)return;const fl=weekFloor();if(!fl||fl===semWeekFloorKey)return;semWeekFloorKey=fl;
   semWeekUnsubs.forEach(u=>{try{u()}catch(e){}});semWeekUnsubs=[];const got={};S.allWeeks=[];
-  const last=ymd(mondayOf(new Date()));for(let k=fl;k<=last;k=addDays(k,7)){const key=k;
+  const last=todayKey();for(let k=fl;k<=last;k=nextKey(k)){const key=k;
     semWeekUnsubs.push(S.db.doc("weeks/"+key).onSnapshot(s=>{if(s.exists)got[key]=Object.assign({key},s.data());else delete got[key];S.allWeeks=Object.values(got);S.weeksLoaded=true;renderSoon()},()=>{}))}}
 function carryWeek(){const c=S.carry;if(!c||!c.end)return null;const st={};for(const [pid,m] of Object.entries(c.end))for(const [lk,v] of Object.entries(m||{})){(st[pid]=st[pid]||{})[lk]={close:v}}return {stock:st}}
 /* 管理者：把「上學期最後一週」的盤點數和總庫存，存成新學期第一週要接續的數字（只有數字，沒有畫記和金額） */
-function curSemFloor(){const cur=todaySem()||autoSemRange(ymd(new Date()));return ymd(mondayOf(parseYmd(cur.start)))}
+function curSemFloor(){const cur=todaySem();return cur?firstKey(cur):ymd(mondayOf(parseYmd(autoSemRange(ymd(new Date())).start)))}
 let carryTimer=null;function scheduleCarry(){clearTimeout(carryTimer);carryTimer=setTimeout(writeCarry,2500)}
-async function writeCarry(){if(!S.isAdmin||!S.db||!S.weeksLoaded||!S.semLoaded)return;const fl=curSemFloor(),key=addDays(fl,-7);
+async function writeCarry(){if(!S.isAdmin||!S.db||!S.weeksLoaded||!S.semLoaded)return;const fl=curSemFloor(),key=prevKey(fl);
   const W=(S.allWeeks||[]).filter(w=>w.key&&w.key<=key).sort((a,b)=>a.key.localeCompare(b.key));const end={},total={};
   for(const p of S.products)for(const [lk] of LOCS){let last=null,prev=null,e=null;for(const w of W){const t=locTotalIn(w,prev,p.id,lk);if(t!=null)last=t;if(w.key===key){const r=rawStock(w,p.id,lk);e=endOfP(w,p.id,lk);if(e==null&&r.open==null){const pe=endOfP(prev,p.id,lk);if(pe!=null&&(r.recv!=null||r.recv2!=null))e=pe+Number(r.recv||0)+Number(r.recv2||0)}}prev=w}
     if(e!=null)(end[p.id]=end[p.id]||{})[lk]=e;if(last!=null)(total[p.id]=total[p.id]||{})[lk]=last}
@@ -513,7 +524,7 @@ function codePanel(){const m=S.mgrCode||{};const when=m.updatedAt?new Date(m.upd
       <div class="form-inline"><button class="btn pri" data-act="saveCode">儲存新的驗證碼</button><button class="btn" data-act="cancelCode">取消</button></div><div id="codeMsg" class="diff-bad" style="font-size:13px"></div>`
       :`<div><button class="btn" data-act="showCode">更新管理者驗證碼</button></div>`}</div>`}
 function updateWeekLabel(){const el=document.getElementById("wkLabel");if(!el)return;const sem=semOf(S.weekKey);
-  el.textContent=(sem?`${sem.name||"本學期"} 第 ${semWeekNo(sem,S.weekKey)} 週・`:"")+weekLabel(S.weekKey)+(S.weekKey===ymd(mondayOf(new Date()))?"・本週":"")}
+  el.textContent=(sem?`${sem.name||"本學期"} 第 ${semWeekNo(sem,S.weekKey)} 週・`:"")+weekLabel(S.weekKey)+(S.weekKey===todayKey()?"・本週":"")}
 function openSemModal(){S.semDraft=S.semesters.map(x=>Object.assign({},x));if(!S.semDraft.length)S.semDraft.push({id:"s"+Date.now().toString(36),name:"",start:"",end:""});renderSemModal()}
 function closeSemModal(){S.semDraft=null;$("#modalRoot").innerHTML=""}
 function renderSemModal(){
@@ -524,6 +535,7 @@ function renderSemModal(){
       <label>學期名稱<input id="sem-name-${i}" data-semf="name" data-i="${i}" value="${esc(x.name)}" placeholder="例：2026秋（空白會自動取名）" style="width:12em"></label>
       <label>期初日期<input type="date" id="sem-start-${i}" data-semf="start" data-i="${i}" value="${esc(x.start)}"></label>
       <label>期末日期<input type="date" id="sem-end-${i}" data-semf="end" data-i="${i}" value="${esc(x.end)}"></label>
+      ${x.start&&dow(x.start)!==5?`<label>第一天是週${"日一二三四五六"[dow(x.start)]}，不是週五<select data-semf="defer" data-i="${i}"><option value="" ${x.defer?"":"selected"}>第一天到週四自成一週</option><option value="1" ${x.defer?"selected":""}>延到下週再收費（這幾天併到下一週）</option></select></label>`:""}
       <label>備註<input id="sem-note-${i}" data-semf="note" data-i="${i}" value="${esc(x.note||"")}" placeholder="例：測試階段" style="width:12em"></label>
       <button class="btn sm ghost danger" data-act="semDel" data-i="${i}">刪除</button></div>`).join("")}
       <button class="btn" data-act="semAdd" style="margin-top:8px">＋ 新增學期</button>
@@ -533,6 +545,9 @@ function renderSemModal(){
 async function saveSemesters(){
   const list=S.semDraft.filter(x=>x.name||x.start||x.end);
   for(const x of list){if(!x.start||!x.end){$("#semErr").textContent="每個學期都要填期初和期末日期。";return}if(x.start>x.end){$("#semErr").textContent=`「${x.name||"未命名"}」的期初日期晚於期末日期。`;return}if(!x.name)x.name=autoSemName(x.start)}
+  for(const x of list){if(dow(x.start)===5){delete x.defer;continue}
+    if(x.defer===undefined&&x.end<ymd(new Date())){x.defer=false;continue}
+    if(x.defer===undefined){const nm=x.name||autoSemName(x.start);x.defer=confirm(`「${nm}」第一天 ${x.start} 是週${"日一二三四五六"[dow(x.start)]}，不是週五。\n要延到下週再收費嗎？\n\n按「確定」：這幾天併到下一週，一起收費。\n按「取消」：第一天到週四自成一週，照常收費。`)}else x.defer=!!x.defer}
   try{await S.db.doc("settings/semesters").set({list});closeSemModal();toast("學期已儲存")}catch(e){handleWriteErr(e)}
 }
 document.getElementById("semBtn").onclick=openSemModal;
@@ -597,9 +612,9 @@ function applyGrade(){document.getElementById("semBtn").hidden=!S.isAdmin;docume
   const bl=document.getElementById("brandLoc");if(bl)bl.textContent=S.grade==="all"?"七樓・地下室・六樓":curLocs().map(locName).join("・");}
 document.addEventListener("click",e=>{const b=e.target.closest("[data-grade]");if(!b)return;if(!S.isAdmin)return;S.grade=b.dataset.grade;try{localStorage.setItem("grade",S.grade)}catch(err){}applyGrade();render()});
 applyGrade();
-$("#wkPrev").onclick=()=>{const f=weekFloor(),k=addDays(S.weekKey,-7);if(f&&k<f){toast("上學期的資料只有管理者可以查看");return}S.weekKey=k;subscribeWeek()};
-$("#wkNext").onclick=()=>{S.weekKey=addDays(S.weekKey,7);subscribeWeek()};
-$("#wkToday").onclick=()=>{S.weekKey=ymd(mondayOf(new Date()));subscribeWeek()};
+$("#wkPrev").onclick=()=>{const f=weekFloor(),k=prevKey(S.weekKey);if(f&&k<f){toast("上學期的資料只有管理者可以查看");return}S.weekKey=k;subscribeWeek()};
+$("#wkNext").onclick=()=>{S.weekKey=nextKey(S.weekKey);subscribeWeek()};
+$("#wkToday").onclick=()=>{S.weekKey=todayKey();subscribeWeek()};
 
 /* ---------- render ---------- */
 /* ---------- 名單刪除的復原：記住刪掉的人（含原本的編號），按「復原」放回去，畫記紀錄也會回來 ---------- */
@@ -738,9 +753,9 @@ function showActBar(id,summary){let b=document.getElementById("actBar");if(!b){b
   b.innerHTML=`<span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">已儲存：${esc(summary)}</span><button type="button" class="btn sm pri" data-act="undoLog" data-id="${esc(id)}">↩ 復原</button>`;b.hidden=false;
   clearTimeout(showActBar._t);showActBar._t=setTimeout(()=>{b.hidden=true},8000)}
 async function getLog(id){if(S.logs){const x=S.logs.find(l=>l.id===id);if(x)return x}const d=await S.rawDb.doc("logs/"+id).get();return d.exists?Object.assign({id},d.data()):null}
-function fixPath(p){const m=/^weeks\/(\d{4}-\d\d-\d\d)$/.exec(p||"");if(!m||parseYmd(m[1]).getDay()===5)return p;return "weeks/"+ymd(mondayOf(parseYmd(m[1])))}
+function fixPath(p){const m=/^weeks\/(\d{4}-\d\d-\d\d)$/.exec(p||"");if(!m||dow(m[1])!==1||breaks().some(y=>y.b===m[1]))return p;return "weeks/"+ymd(mondayOf(parseYmd(m[1])))}
 let fixingWeeks=false;
-async function fixWeekKeys(){if(!S.isAdmin||!S.rawDb||fixingWeeks)return;const bad=(S.allWeeks||[]).filter(w=>/^\d{4}-\d\d-\d\d$/.test(w.key||"")&&parseYmd(w.key).getDay()!==5);if(!bad.length)return;fixingWeeks=true;
+async function fixWeekKeys(){if(!S.isAdmin||!S.rawDb||fixingWeeks||!S.semLoaded)return;const bad=(S.allWeeks||[]).filter(w=>/^\d{4}-\d\d-\d\d$/.test(w.key||"")&&dow(w.key)===1&&!breaks().some(y=>y.b===w.key));if(!bad.length)return;fixingWeeks=true;
   try{for(const w of bad){const to=ymd(mondayOf(parseYmd(w.key)));const d=Object.assign({},w);delete d.key;await S.rawDb.doc("weeks/"+to).set(d,{merge:true});await S.rawDb.doc("weeks/"+w.key).delete()}}catch(e){console.warn("fixWeekKeys",e)}finally{fixingWeeks=false}}
 async function undoLog(id){const L=await getLog(id);if(!L){toast("找不到這筆紀錄");return}if(L.undone){toast("這筆已經復原過了");return}
   S.undoingSummary=L.summary;
@@ -1497,7 +1512,7 @@ function semReportData(sem){const gs=S.grade==="all"?["1","2"]:[S.grade];
       for(const [pid,q0] of Object.entries(T[sid]||{})){const q=Number(q0||0);if(!q)continue;const p=S.products.find(x=>x.id===pid);const it=items[pid]=items[pid]||{name:p?p.name:"（已刪除的品項）",qty:0,amt:0};it.qty+=q;it.amt+=q*(p?priceIn(w,p):0)}}}
   return {weeks:wk.filter(r=>r.spend||r.due||r.income||r.offering),fin,items:Object.values(items).sort((a,b)=>b.qty-a.qty),stu:Object.values(stu).sort((a,b)=>String(a.grade).localeCompare(String(b.grade))||String(a.sid).localeCompare(String(b.sid)))}}
 function viewSemReport(){const L=semList();if(!L.length)return `<div class="sechead"><h2>學期報表</h2></div><div class="empty">還沒有任何資料。</div>`;
-  const cur=semOf(ymd(mondayOf(new Date())));let sel=L.find(x=>x.id===S.repSem)||L.find(x=>cur&&x.id===cur.id)||L[L.length-1];S.repSem=sel.id;
+  const cur=semOf(todayKey());let sel=L.find(x=>x.id===S.repSem)||L.find(x=>cur&&x.id===cur.id)||L[L.length-1];S.repSem=sel.id;
   const D=semReportData(sel),sgn=n=>`<span class="${n<0?"diff-bad":""}">${n<0?"-":""}${money(Math.abs(n))}</span>`;
   let h=`<div class="sechead"><h2>學期報表 <span class="tag off">${GRADE_NAME[S.grade]}</span></h2><p>金額以「實際收入」為準，這才是最後收到的錢；「應收」只是依畫記算出來的參考。每學期的資料都會保留，隨時可以回來查。點心服事者只看得到本學期；以前學期的資料只有管理者看得到。</p></div>`;
   h+=`<div class="semchips" role="group" aria-label="選擇學期">${L.map(x=>`<button type="button" data-act="repSem" data-id="${esc(x.id)}" aria-pressed="${x.id===sel.id}">${esc(x.name)}</button>`).join("")}</div>`;
@@ -1622,7 +1637,7 @@ document.addEventListener("change",async e=>{
   if(t.dataset.finoff){const v=numOrNull(t.value);t.blur();await weekUpdate({finance:{[t.dataset.finoff]:{offering:v}}});toast("已更新奉獻款");return}
   if(t.dataset.fininc){const v=numOrNull(t.value);t.blur();await weekUpdate({finance:{[t.dataset.fininc]:{income:v}}});toast("已更新收入");return}
   if(t.dataset.accg){const m=Object.assign({},S.access,{[t.dataset.accg]:Object.assign({},S.access[t.dataset.accg],{grade:t.value})});t.blur();await saveAccess(m);return}
-  if(t.dataset.semf){S.semDraft[Number(t.dataset.i)][t.dataset.semf]=t.value;return}
+  if(t.dataset.semf){S.semDraft[Number(t.dataset.i)][t.dataset.semf]=t.value;if(t.dataset.semf==="start"){delete S.semDraft[Number(t.dataset.i)].defer;renderSemModal()}return}
   if(t.id==="finSem"){S.finSem=t.value;t.blur();render();return}
   if(t.id==="gridGroup"){S.gridGroup=t.value;t.blur();render();return}
   if(t.dataset.grid){const v=Math.max(0,Math.floor(Number(t.value)||0));await weekUpdate({tallies:{[t.dataset.sid]:{[t.dataset.pid]:v}}});return}
@@ -1874,9 +1889,9 @@ async function boot(){
   db.collection("products").onSnapshot(s=>{S.products=s.docs.map(d=>Object.assign({id:d.id},d.data()));done();scheduleDedupe()},e=>{console.error(e);done()});
   db.collection("students").onSnapshot(s=>{S.students=s.docs.map(d=>Object.assign({id:d.id},d.data()));done();scheduleRosterKeys()},e=>{console.error(e);done()});
   if(S.isAdmin)db.collection("weeks").onSnapshot(s=>{S.allWeeks=s.docs.map(d=>Object.assign({key:d.id},d.data()));fixWeekKeys();if(!S.weeksLoaded){S.weeksLoaded=true;scheduleDedupe()}scheduleCarry();renderSoon()},e=>console.error(e));
-  else{subscribeSemWeeks();db.doc("settings/carry").onSnapshot(s=>{S.carry=s.exists?s.data():null;const fl=weekFloor();if(fl&&addDays(S.weekKey,-7)<fl)S.prevWeek=carryWeek();renderSoon()},()=>{})}
+  else{subscribeSemWeeks();db.doc("settings/carry").onSnapshot(s=>{S.carry=s.exists?s.data():null;const fl=weekFloor();if(fl&&prevKey(S.weekKey)<fl)S.prevWeek=carryWeek();renderSoon()},()=>{})}
   if(S.isAdmin)db.doc("secret/managerCode").onSnapshot(s=>{S.mgrCode=s.exists?s.data():{};S.mgrLoaded=true;maybeAskCode();renderSoon()},()=>{});
-  db.doc("settings/semesters").onSnapshot(s=>{S.semesters=((s.exists&&s.data().list)||[]).filter(x=>x&&x.start&&x.end).sort((a,b)=>a.start.localeCompare(b.start));S.semLoaded=true;updateWeekLabel();applyAccess();if(S.isAdmin){scheduleCarry();maybeAskCode()}else subscribeSemWeeks();renderSoon()},()=>{S.semLoaded=true;renderSoon()});
+  db.doc("settings/semesters").onSnapshot(s=>{S.semesters=((s.exists&&s.data().list)||[]).filter(x=>x&&x.start&&x.end).sort((a,b)=>a.start.localeCompare(b.start));S.semLoaded=true;if(S.weekKey===ymd(mondayOf(new Date()))&&todayKey()!==S.weekKey){S.weekKey=todayKey();subscribeWeek()}fixWeekKeys();updateWeekLabel();applyAccess();if(S.isAdmin){scheduleCarry();maybeAskCode()}else subscribeSemWeeks();renderSoon()},()=>{S.semLoaded=true;renderSoon()});
   try{S.lookupQ=localStorage.getItem("lookupQ")||""}catch(e){}
   db.doc("access/helpers").onSnapshot(s=>{S.access=(s.exists&&s.data().map)||{};S.accessKeys=(s.exists&&s.data().keys)||{};S.accessLoaded=true;applyAccess();renderSoon();scheduleRosterKeys()},e=>{console.error(e);S.accessLoaded=true;renderSoon()});
   db.collection("requests").onSnapshot(s=>{S.requests=s.docs.map(d=>Object.assign({id:d.id},d.data()));renderSoon()},()=>{});
