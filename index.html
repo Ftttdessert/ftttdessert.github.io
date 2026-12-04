@@ -49,7 +49,8 @@
   --bro:#7fb0ea; --bro-soft:#1c2a3b; --sis:#e88db3; --sis-soft:#3a1f2b;
   --warn:#e3b04f; --bad:#f0857a; --bad-soft:#3d1f1c; --good:#6fcf8f; color-scheme:dark}
 *{box-sizing:border-box}
-body{background:var(--bg);color:var(--ink);font-family:var(--f-body);font-size:15px;line-height:1.55}
+body{background:var(--bg);color:var(--ink);font-family:var(--f-body);font-size:15px;line-height:1.55;touch-action:manipulation;-webkit-text-size-adjust:100%}
+.tablebox,.recvbox,.tabs,.subtabs{-webkit-overflow-scrolling:touch}
 body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--paper)}
 .num{font-family:var(--f-num);font-variant-numeric:tabular-nums}
 header.top{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--paper);border-bottom:1px solid var(--line)}
@@ -212,7 +213,7 @@ table.recv input.cell[readonly]{cursor:pointer;caret-color:transparent}
 .np-b{border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:12px;font:inherit;font-size:18px;font-weight:700;min-height:56px;cursor:pointer}
 .np-b:active{background:var(--accent-soft)}
 #npVal{font-size:28px;font-weight:700;text-align:center;border:2px solid var(--accent);border-radius:12px;min-height:56px;width:100%;padding:0 4px}
-.np-act{display:grid;grid-template-columns:1fr 1fr;gap:8px}.np-act .btn{min-height:48px;font-size:16px}
+.np-act{display:grid;grid-template-columns:repeat(6,1fr);gap:8px}.np-act .btn{min-height:48px;font-size:16px}
 @media (max-width:600px){.np-bg{align-items:flex-start;padding:0}.np{border-radius:0 0 16px 16px;max-width:none;gap:10px;padding:calc(12px + env(safe-area-inset-top,0px)) 12px 14px}.np-b,#npVal{min-height:52px}.np-act .btn{min-height:44px}}
 .recvbox{max-height:calc(100vh - 150px);max-height:calc(100dvh - 150px);overflow:auto;overscroll-behavior:contain}
 .recvbox thead th{position:sticky;top:0;z-index:2;background:var(--bg);box-shadow:inset 0 -1px 0 var(--line)}
@@ -368,16 +369,20 @@ function rawStock(wk,pid,lk){const s=((wk&&wk.stock)||{})[pid]||{};if(s[lk]&&typ
 function endOf(s){if(s.close!=null)return Number(s.close);if(s.open!=null||s.recv!=null||s.recv2!=null)return Number(s.open||0)+Number(s.recv||0)+Number(s.recv2||0);return null}
 /* 學期總盤點（倉庫＋架上全部）：填了就以這個數字為準，下學期從這裡開始 */
 function finalOf(w,pid){for(const [lk] of LOCS){const r=rawStock(w,pid,lk);if(r.final!=null)return {lk,v:Number(r.final)}}return null}
-function endOfP(w,pid,lk){const f=finalOf(w,pid);if(f)return lk===f.lk?f.v:0;return endOf(rawStock(w,pid,lk))}
+/* 盤點沒有寫數字就是 0：這個地點這週只要有任何一項填了本週盤點，沒填的品項都算 0 */
+const _cnt=new WeakMap();
+function countedLoc(w,lk){const st=w&&w.stock;if(!st)return false;let m=_cnt.get(st);if(!m){m={};_cnt.set(st,m)}if(m[lk]==null){m[lk]=false;for(const pid of Object.keys(st)){if(rawStock(w,pid,lk).close!=null){m[lk]=true;break}}}return m[lk]}
+function closeOf(w,pid,lk,r){r=r||rawStock(w,pid,lk);if(r.close!=null)return Number(r.close);return countedLoc(w,lk)?0:null}
+function endOfP(w,pid,lk){const f=finalOf(w,pid);if(f)return lk===f.lk?f.v:0;const r=rawStock(w,pid,lk);if(r.close==null&&countedLoc(w,lk))return 0;return endOf(r)}
 function isLastWeek(key){const sm=semOf(key)||autoSemRange(addDays(key,3));return sm.end>=key&&sm.end<=addDays(key,6)}
 function prevEnd(pid,lk){return endOfP(S.prevWeek,pid,lk)}
 function locOpen(pid,lk){const s=rawStock(S.week,pid,lk);return s.open!=null?Number(s.open):prevEnd(pid,lk)}
 function locRecv(pid,lk){return Number(rawStock(S.week,pid,lk).recv||0)}
 function locRecv2(pid,lk){return Number(rawStock(S.week,pid,lk).recv2||0)}
-function locClose(pid,lk){const c=rawStock(S.week,pid,lk).close;return c==null?null:Number(c)}
+function locClose(pid,lk){return closeOf(S.week,pid,lk)}
 /* 總庫存 ＝ 本週進貨 ＋ 上週盤點 ＋ 本週上架 ＋ 週間再上架 − 本週售出；這週還沒填的，接續顯示上一次的總庫存 */
-function locTotalIn(w,prevW,pid,lk){const fz=finalOf(w,pid);if(fz)return lk===fz.lk?fz.v:0;const r=rawStock(w,pid,lk);if(r.buy==null&&r.open==null&&r.recv==null&&r.recv2==null&&r.close==null)return null;
-  const o=r.open!=null?Number(r.open):(endOfP(prevW,pid,lk)||0),av=o+Number(r.recv||0)+Number(r.recv2||0),sold=r.close!=null?av-Number(r.close):0;
+function locTotalIn(w,prevW,pid,lk){const fz=finalOf(w,pid);if(fz)return lk===fz.lk?fz.v:0;const r=rawStock(w,pid,lk),pe=endOfP(prevW,pid,lk)||0;if(r.buy==null&&r.open==null&&r.recv==null&&r.recv2==null&&r.close==null&&!(pe>0&&countedLoc(w,lk)))return null;
+  const o=r.open!=null?Number(r.open):pe,av=o+Number(r.recv||0)+Number(r.recv2||0),c=closeOf(w,pid,lk,r),sold=c!=null?av-c:0;
   return Number(r.buy||0)+av-sold}
 function storeLeft(pid,lk){const W=(S.allWeeks||[]).filter(w=>w.key&&w.key<S.weekKey).sort((a,b)=>a.key.localeCompare(b.key));W.push({key:S.weekKey,stock:(S.week&&S.week.stock)||{}});
   let last=null,prev=null;if(!S.isAdmin&&S.carry){const c=(S.carry.total||{})[pid];if(c&&c[lk]!=null)last=Number(c[lk]);prev=carryWeek()}
@@ -429,10 +434,10 @@ function subscribeWeek(){
   updateWeekLabel();
   if(!S.db){render();return}
   const key=S.weekKey;
-  unWeek=S.db.doc("weeks/"+key).onSnapshot(snap=>{if(key!==S.weekKey)return;S.weekExists=snap.exists;S.week=snap.exists?snap.data():null;render()},e=>console.error(e));
+  unWeek=S.db.doc("weeks/"+key).onSnapshot(snap=>{if(key!==S.weekKey)return;S.weekExists=snap.exists;S.week=snap.exists?snap.data():null;renderSoon()},e=>console.error(e));
   const pk=addDays(key,-7),fl=weekFloor();
   if(fl&&pk<fl){S.prevWeek=carryWeek();render()}
-  else S.db.doc("weeks/"+pk).get().then(s=>{if(key!==S.weekKey)return;S.prevWeek=s.exists?s.data():null;render()}).catch(()=>{});
+  else S.db.doc("weeks/"+pk).get().then(s=>{if(key!==S.weekKey)return;S.prevWeek=s.exists?s.data():null;renderSoon()}).catch(()=>{});
   render();
 }
 function todaySem(){return semOf(ymd(mondayOf(new Date())))}
@@ -464,7 +469,7 @@ let semWeekUnsubs=[],semWeekFloorKey=null;
 function subscribeSemWeeks(){if(S.isAdmin||!S.db)return;const fl=weekFloor();if(!fl||fl===semWeekFloorKey)return;semWeekFloorKey=fl;
   semWeekUnsubs.forEach(u=>{try{u()}catch(e){}});semWeekUnsubs=[];const got={};S.allWeeks=[];
   const last=ymd(mondayOf(new Date()));for(let k=fl;k<=last;k=addDays(k,7)){const key=k;
-    semWeekUnsubs.push(S.db.doc("weeks/"+key).onSnapshot(s=>{if(s.exists)got[key]=Object.assign({key},s.data());else delete got[key];S.allWeeks=Object.values(got);S.weeksLoaded=true;render()},()=>{}))}}
+    semWeekUnsubs.push(S.db.doc("weeks/"+key).onSnapshot(s=>{if(s.exists)got[key]=Object.assign({key},s.data());else delete got[key];S.allWeeks=Object.values(got);S.weeksLoaded=true;renderSoon()},()=>{}))}}
 function carryWeek(){const c=S.carry;if(!c||!c.end)return null;const st={};for(const [pid,m] of Object.entries(c.end))for(const [lk,v] of Object.entries(m||{})){(st[pid]=st[pid]||{})[lk]={close:v}}return {stock:st}}
 /* 管理者：把「上學期最後一週」的盤點數和總庫存，存成新學期第一週要接續的數字（只有數字，沒有畫記和金額） */
 function curSemFloor(){const cur=todaySem()||autoSemRange(ymd(new Date()));return ymd(mondayOf(parseYmd(cur.start)))}
@@ -625,24 +630,28 @@ function openPad(cell){const pid=cell.dataset.pid,lk=cell.dataset.lk||"7F",fld=c
       <div class="np-h"><b id="npName"></b><span id="npSub"></span></div><p class="muted" id="npHint" style="margin:0;font-size:13px"></p>
       <div class="np-row"><button type="button" class="np-b" data-np="-10">−10</button><button type="button" class="np-b" data-np="-1">−1</button>
         <input id="npVal" type="number" inputmode="numeric" pattern="[0-9]*" enterkeyhint="next" aria-label="數量"><button type="button" class="np-b" data-np="1">＋1</button><button type="button" class="np-b" data-np="10">＋10</button></div>
-      <div class="np-act"><button type="button" class="btn ghost" id="npClear">清除</button><button type="button" class="btn" id="npCancel">取消</button><button type="button" class="btn pri" id="npOk">確定</button><button type="button" class="btn pri" id="npNext">確定，下一項 ›</button></div></div></div>`;
+      <div class="np-act"><button type="button" class="btn" id="npPrev" style="grid-column:span 3">‹ 上一項</button><button type="button" class="btn pri" id="npNext" style="grid-column:span 3">確定，下一項 ›</button><button type="button" class="btn ghost" id="npClear" style="grid-column:span 2">清除</button><button type="button" class="btn" id="npCancel" style="grid-column:span 2">取消</button><button type="button" class="btn pri" id="npOk" style="grid-column:span 2">確定</button></div></div></div>`;
     inp=document.getElementById("npVal");
     const cur=()=>{const n=Number(inp.value);return inp.value!==""&&isFinite(n)?n:0};
     const val=()=>inp.value===""?null:Math.max(0,cur());
     // 按加減、確定時不讓數字框失去焦點（鍵盤不會收起來）
-    root.querySelectorAll(".np-b,#npOk,#npNext,#npClear").forEach(b=>b.addEventListener("pointerdown",e=>e.preventDefault()));
+    root.querySelectorAll(".np-b,#npOk,#npNext,#npPrev,#npClear").forEach(b=>b.addEventListener("pointerdown",e=>e.preventDefault()));
     root.querySelectorAll("[data-np]").forEach(b=>b.onclick=()=>{inp.value=Math.max(0,cur()+Number(b.dataset.np));inp.focus()});
     document.getElementById("npCancel").onclick=padClose;document.getElementById("npBg").onclick=e=>{if(e.target.id==="npBg")padClose()};
-    document.getElementById("npClear").onclick=()=>{const st=padCur;padClose();if(st)padSave(st,null)};
-    document.getElementById("npOk").onclick=()=>{const st=padCur,x=val();padClose();if(st)padSave(st,x)};
-    document.getElementById("npNext").onclick=()=>{const st=padCur;if(!st)return;const x=val();
+    // 數字跟原本一樣（例如沒填就按下一項）就不存，操作紀錄也不會多一筆
+    const saveIf=(st,x)=>{if(x===st.orig)return;if(x!=null&&st.auto!=null&&x===st.auto&&st.orig==null)return;padSave(st,x)};
+    document.getElementById("npClear").onclick=()=>{const st=padCur;padClose();if(st)saveIf(st,null)};
+    document.getElementById("npOk").onclick=()=>{const st=padCur,x=val();padClose();if(st)saveIf(st,x)};
+    const move=d=>{const st=padCur;if(!st)return;const x=val();
       const all=[...document.querySelectorAll(st.isBuy?`table.recv input.cell[data-buyall][data-stock="${st.fld}"]`:`table.recv input.cell[data-stock="${st.fld}"][data-lk="${st.lk}"]`)];
-      const cell0=document.getElementById(st.cellId);const nx=all[all.indexOf(cell0)+1];
-      padSave(st,x);
-      if(nx){nx.scrollIntoView({block:"center",inline:"nearest"});openPad(nx)}else{padClose();toast("已經是最後一項了")}};
+      const cell0=document.getElementById(st.cellId);const i=all.indexOf(cell0),nx=i<0?null:all[i+d];
+      saveIf(st,x);
+      if(nx){nx.scrollIntoView({block:"center",inline:"nearest"});openPad(nx)}else{padClose();toast(d>0?"已經是最後一項了":"已經是第一項了")}};
+    document.getElementById("npNext").onclick=()=>move(1);
+    document.getElementById("npPrev").onclick=()=>move(-1);
     inp.onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();document.getElementById("npNext").click()}else if(e.key==="Escape")padClose()};
   }
-  padCur={pid,lk,fld,isBuy,cellId:cell.id};
+  padCur={pid,lk,fld,isBuy,cellId:cell.id,orig:isBuy?(anyF?v:null):(raw[fld]!=null?Number(raw[fld]):null),auto};
   document.getElementById("npName").textContent=p.name;
   document.getElementById("npSub").textContent=isBuy?(fld==="final"?"學期總盤點（倉庫＋架上全部）":"本週進貨"):locName(lk)+"・"+(NP_LABEL[fld]||"");
   const hint=isBuy&&fld==="final"&&!anyF?"先帶入目前的總庫存，請照實際點到的數量修改。":auto!=null?`這是自動帶入的上週盤點，不用確認；數字不對才需要改。`:"";
@@ -715,7 +724,7 @@ function describe(path,op,before,after,items){const [col,id]=path.split("/");
   return path}
 async function logAct({path,op,before,patch,after}){if(!S.rawDb||!S.me||S.undoingSummary)return;
   try{let items=null,store={};
-    if(op==="update"){items=leaves(patch,[],[]).map(([p,n])=>{const b=dig(before,p);return {p:p.join("/"),v:b.v,had:b.had,n:n}}).filter(it=>!(it.had&&JSON.stringify(it.v)===JSON.stringify(it.n)));if(!items.length||items.every(it=>/^(order|pastedAt|createdAt)$/.test(it.p)))return;store={items}}
+    if(op==="update"){items=leaves(patch,[],[]).map(([p,n])=>{const b=dig(before,p);return {p:p.join("/"),v:b.v,had:b.had,n:n}}).filter(it=>JSON.stringify(it.v??null)!==JSON.stringify(it.n??null));if(!items.length||items.every(it=>/^(order|pastedAt|createdAt)$/.test(it.p)))return;store={items}}
     else{const big=JSON.stringify(before||after||{}).length>150000;store={before:big?null:(before||null)}}
     const entry=Object.assign({at:new Date().toISOString(),uid:S.me,who:S.myName||"",role:myRole(),path,op,summary:(S.undoingSummary?"復原："+S.undoingSummary:describe(path,op,before,after,items))},store);
     const ref=await S.rawDb.collection("logs").add(entry);
@@ -828,10 +837,19 @@ function showGuide(role){const root=document.getElementById("modalRoot");const g
 let guideShown=false;
 function maybeGuide(){if(guideShown||!S.ready)return;if(!S.isAdmin&&(!S.accessLoaded||!S.semLoaded))return;const role=roleOf();let seen=false;try{seen=localStorage.getItem("guide:"+role)==="1"}catch(e){}
   guideShown=true;if(!seen)setTimeout(()=>showGuide(role),400)}
-function render(){
+/* 資料庫一有變動（自己或別人改了），等手指放開、畫面停下來再一起更新，畫面才不會一直跳 */
+let rsT=0,lastScrollAt=0,touching=false;
+addEventListener("scroll",()=>{lastScrollAt=Date.now()},{capture:true,passive:true});
+addEventListener("touchstart",()=>{touching=true},{capture:true,passive:true});
+["touchend","touchcancel"].forEach(t=>addEventListener(t,()=>{touching=false;lastScrollAt=Date.now()},{capture:true,passive:true}));
+function renderSoon(){clearTimeout(rsT);rsT=setTimeout(()=>{if(touching||Date.now()-lastScrollAt<350){renderSoon();return}render(true)},touching?300:80)}
+function render(soon){
   if(!S.ready) return;
+  clearTimeout(rsT);
   const m=$("#main");
   const keepScroll=window.scrollY;
+  const view=S.tab+"|"+S.weeklySub+"|"+S.weekKey+"|"+S.grade;
+  const keepBox=m._view===view?[...m.querySelectorAll(".recvbox,.tablebox")].map(b=>[b.scrollLeft,b.scrollTop]):[];
   const focusId=document.activeElement&&document.activeElement.id;
   const ae=document.activeElement;
   if(ae&&ae.closest&&ae.closest("#main")&&ae.tagName==="INPUT"&&ae.type!=="checkbox"&&!ae.dataset.grid) return; // don't clobber typing
@@ -850,18 +868,27 @@ function render(){
   else if(S.tab==="calc") h+=viewCalc();
   else if(S.tab==="log") h+=viewLog();
   else h+=viewWeekly();
+  const same=soon===true&&m._h===h+helpOpen()&&m._view===view;
+  if(!same){m._h=h+helpOpen();m._view=view;
   m.innerHTML=`<div class="sec">${h}</div>`;
+  [...m.querySelectorAll(".recvbox,.tablebox")].forEach((b,i)=>{const k=keepBox[i];if(k){b.scrollLeft=k[0];b.scrollTop=k[1]}});
   // 每頁的說明先收起來，按「說明」才展開
   m.querySelectorAll(".sechead").forEach(sh=>{if(!sh.querySelector(":scope > p")||sh.querySelector(".helpbtn"))return;const t=sh.querySelector("h2,h3");if(!t)return;
     t.insertAdjacentHTML("beforeend",`<button type="button" class="helpbtn" data-help="1" aria-expanded="${helpOpen()}">${helpOpen()?"收起說明":"說明"}</button>`)});
-  if(focusId){const el=document.getElementById(focusId);if(el){if(gridVal!=null)el.value=gridVal;el.focus();if(gridVal!=null&&el.select)el.select()}}
-  window.scrollTo(0,keepScroll);
+  }
+  if(!same&&focusId){const el=document.getElementById(focusId);if(el){if(gridVal!=null)el.value=gridVal;el.focus();if(gridVal!=null&&el.select)el.select()}}
+  if(Math.abs(window.scrollY-keepScroll)>1)window.scrollTo(0,keepScroll);
   if(S.openStudent) renderDrawer();
   {const r1=document.querySelector(".recvbox thead tr");if(r1)r1.closest(".recvbox").style.setProperty("--rh1",r1.getBoundingClientRect().height/(Number(document.getElementById("main").style.zoom)||1)+"px")}
   if(S.tab==="access"&&S.accQ&&document.getElementById("accHits"))runSearch(S.accQ.trim());
   maybeGuide();
 }
 
+/* 平板／手機用瀏覽器打開時，提醒已經加到主畫面的人從主畫面圖示打開（不會跑到網頁版） */
+(function appHint(){try{const sa=matchMedia("(display-mode: standalone)").matches||navigator.standalone===true;if(sa||!(navigator.maxTouchPoints>1))return;if(localStorage.getItem("hideAppHint")==="1")return}catch(e){return}
+  setTimeout(()=>{const b=document.createElement("div");b.className="undobar";b.id="appHint";b.style.bottom="calc(12px + env(safe-area-inset-bottom,0px))";
+    b.innerHTML=`<span style="font-size:13px">你現在是用瀏覽器打開。已經把「點心室」加到主畫面的話，請從主畫面的圖示打開。</span><button type="button" class="btn sm pri">知道了</button>`;
+    b.querySelector("button").onclick=()=>{try{localStorage.setItem("hideAppHint","1")}catch(e){}b.remove()};document.body.appendChild(b)},1500)})();
 function sampleBanner(){
   if(S.products.length||S.students.length) return "";
   return `<div class="empty"><p><b>帳本還是空的。</b>可以先到「品項與特價」新增品項、到「每週登記表 → 名單管理」貼上學員名單；或先載入一組範例資料看看效果，之後可一鍵清除。</p>
@@ -1833,19 +1860,19 @@ async function boot(){
   if(user){try{S.me=await user.id();S.isAdmin=!!((await user.isOwner())||(await user.canEdit()))}catch(e){S.isAdmin=false}}
   applyAccess();
   if(!db){clearTimeout(timer);S.ready=true;readHash();subscribeWeek();return}
-  let got=0;const done=()=>{if(++got>=2&&!S.ready){clearTimeout(timer);S.ready=true;readHash()}else if(S.ready)render()};
+  let got=0;const done=()=>{if(++got>=2&&!S.ready){clearTimeout(timer);S.ready=true;readHash()}else if(S.ready)renderSoon()};
   db.collection("products").onSnapshot(s=>{S.products=s.docs.map(d=>Object.assign({id:d.id},d.data()));done();scheduleDedupe()},e=>{console.error(e);done()});
   db.collection("students").onSnapshot(s=>{S.students=s.docs.map(d=>Object.assign({id:d.id},d.data()));done();scheduleRosterKeys()},e=>{console.error(e);done()});
-  if(S.isAdmin)db.collection("weeks").onSnapshot(s=>{S.allWeeks=s.docs.map(d=>Object.assign({key:d.id},d.data()));if(!S.weeksLoaded){S.weeksLoaded=true;scheduleDedupe()}scheduleCarry();render()},e=>console.error(e));
-  else{subscribeSemWeeks();db.doc("settings/carry").onSnapshot(s=>{S.carry=s.exists?s.data():null;const fl=weekFloor();if(fl&&addDays(S.weekKey,-7)<fl)S.prevWeek=carryWeek();render()},()=>{})}
-  if(S.isAdmin)db.doc("secret/managerCode").onSnapshot(s=>{S.mgrCode=s.exists?s.data():{};S.mgrLoaded=true;maybeAskCode();render()},()=>{});
-  db.doc("settings/semesters").onSnapshot(s=>{S.semesters=((s.exists&&s.data().list)||[]).filter(x=>x&&x.start&&x.end).sort((a,b)=>a.start.localeCompare(b.start));S.semLoaded=true;updateWeekLabel();applyAccess();if(S.isAdmin){scheduleCarry();maybeAskCode()}else subscribeSemWeeks();render()},()=>{S.semLoaded=true;render()});
+  if(S.isAdmin)db.collection("weeks").onSnapshot(s=>{S.allWeeks=s.docs.map(d=>Object.assign({key:d.id},d.data()));if(!S.weeksLoaded){S.weeksLoaded=true;scheduleDedupe()}scheduleCarry();renderSoon()},e=>console.error(e));
+  else{subscribeSemWeeks();db.doc("settings/carry").onSnapshot(s=>{S.carry=s.exists?s.data():null;const fl=weekFloor();if(fl&&addDays(S.weekKey,-7)<fl)S.prevWeek=carryWeek();renderSoon()},()=>{})}
+  if(S.isAdmin)db.doc("secret/managerCode").onSnapshot(s=>{S.mgrCode=s.exists?s.data():{};S.mgrLoaded=true;maybeAskCode();renderSoon()},()=>{});
+  db.doc("settings/semesters").onSnapshot(s=>{S.semesters=((s.exists&&s.data().list)||[]).filter(x=>x&&x.start&&x.end).sort((a,b)=>a.start.localeCompare(b.start));S.semLoaded=true;updateWeekLabel();applyAccess();if(S.isAdmin){scheduleCarry();maybeAskCode()}else subscribeSemWeeks();renderSoon()},()=>{S.semLoaded=true;renderSoon()});
   try{S.lookupQ=localStorage.getItem("lookupQ")||""}catch(e){}
-  db.doc("access/helpers").onSnapshot(s=>{S.access=(s.exists&&s.data().map)||{};S.accessKeys=(s.exists&&s.data().keys)||{};S.accessLoaded=true;applyAccess();render();scheduleRosterKeys()},e=>{console.error(e);S.accessLoaded=true;render()});
-  db.collection("requests").onSnapshot(s=>{S.requests=s.docs.map(d=>Object.assign({id:d.id},d.data()));render()},()=>{});
-  if(S.isAdmin)db.doc("owners/list").onSnapshot(s=>{S.ownerList=(s.exists&&Array.isArray(s.data().emails))?s.data().emails:null;S.ownerUids=(s.exists&&Array.isArray(s.data().uids))?s.data().uids:[];render()},()=>{});
-  if(S.isAdmin)db.doc("secret/gate").onSnapshot(s=>{S.gateCode=(s.exists&&s.data().code)||"";render()},()=>{});
-  db.doc("config/main").onSnapshot(s=>{if(s.exists&&Array.isArray(s.data().groups))S.config.groups=s.data().groups.slice(0,6);render()},()=>{});
+  db.doc("access/helpers").onSnapshot(s=>{S.access=(s.exists&&s.data().map)||{};S.accessKeys=(s.exists&&s.data().keys)||{};S.accessLoaded=true;applyAccess();renderSoon();scheduleRosterKeys()},e=>{console.error(e);S.accessLoaded=true;renderSoon()});
+  db.collection("requests").onSnapshot(s=>{S.requests=s.docs.map(d=>Object.assign({id:d.id},d.data()));renderSoon()},()=>{});
+  if(S.isAdmin)db.doc("owners/list").onSnapshot(s=>{S.ownerList=(s.exists&&Array.isArray(s.data().emails))?s.data().emails:null;S.ownerUids=(s.exists&&Array.isArray(s.data().uids))?s.data().uids:[];renderSoon()},()=>{});
+  if(S.isAdmin)db.doc("secret/gate").onSnapshot(s=>{S.gateCode=(s.exists&&s.data().code)||"";renderSoon()},()=>{});
+  db.doc("config/main").onSnapshot(s=>{if(s.exists&&Array.isArray(s.data().groups))S.config.groups=s.data().groups.slice(0,6);renderSoon()},()=>{});
   subscribeWeek();
 }
 document.querySelectorAll("#tabs a").forEach(a=>a.setAttribute("aria-current",a.getAttribute("href")===(location.hash||"#receive")?"page":"false"));
