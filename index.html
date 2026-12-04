@@ -1014,7 +1014,8 @@ function viewRanking(){
   const ps=activeProducts();
   let h=`<div class="sechead"><h2>暢銷與未售出 <span class="tag off">${GRADE_NAME[S.grade]}</span></h2><p>依本週登記表的畫記數排名，弟兄、姊妹分開計算。「點貨應收」來自點收貨表的期初＋進貨－期末。</p></div>`;
   if(!ps.length) return h+sampleBanner()+`<div class="empty">還沒有品項。</div>`;
-  const rows=ps.map(p=>{const b=tallyCount(p.id,"弟兄"),s=tallyCount(p.id,"姊妹"),pr=weekPrice(p),sold=soldOf(p.id);return {p,b,s,t:b+s,pr,sold}});
+  // 點貨售出換成「畫記」的單位：兩入一包的果凍，售出 26 個＝13 個畫記；庫存單位不同（罐、包）的不比對
+  const rows=ps.map(p=>{const b=tallyCount(p.id,"弟兄"),s=tallyCount(p.id,"姊妹"),pr=weekPrice(p),s0=soldOf(p.id),cf=tallyFactor(p),ud=unitDiff(p),sold=ud||s0==null?null:s0/cf;return {p,b,s,t:b+s,pr,sold,s0,cf,ud}});
   let bAmt=0,sAmt=0,tCnt=0,dueAmt=0,dueKnown=0;
   for(const r of rows){bAmt+=r.b*r.pr;sAmt+=r.s*r.pr;tCnt+=r.t;if(r.sold!=null){dueAmt+=r.sold*r.pr;dueKnown++}}
   const diff=(bAmt+sAmt)-dueAmt;
@@ -1027,25 +1028,25 @@ function viewRanking(){
   </div>`;
   const sold=rows.filter(r=>r.t>0).sort((a,b)=>b.t-a.t);
   const max=sold.length?sold[0].t:1;
-  const top=(key,label,cls)=>{const L=rows.filter(r=>r[key]>0).sort((a,b)=>b[key]-a[key]).slice(0,5);return `<div class="panel"><h3 style="margin-bottom:8px"><span class="tag ${cls}">${label}</span> 前五名</h3>${L.length?`<ol style="margin:0;padding-left:20px">${L.map(r=>`<li><b>${esc(r.p.name)}</b> <span class="num muted">${r[key]} 件</span></li>`).join("")}</ol>`:'<p class="muted" style="margin:0">本週還沒有畫記</p>'}</div>`};
+  const top=(key,label,cls)=>{const L=rows.filter(r=>r[key]>0).sort((a,b)=>b[key]-a[key]).slice(0,10);return `<div class="panel"><h3 style="margin-bottom:8px"><span class="tag ${cls}">${label}</span> 前十名</h3>${L.length?`<ol style="margin:0;padding-left:20px">${L.map(r=>`<li><b>${esc(r.p.name)}</b> <span class="num muted">${r[key]} 件</span></li>`).join("")}</ol>`:'<p class="muted" style="margin:0">本週還沒有畫記</p>'}</div>`};
   // 每個品項缺多少（點貨售出 − 實際畫記），全部列出
   const MR=rows.map(r=>Object.assign({miss:r.sold==null?null:Math.max(0,r.sold-r.t)},r));
   const missing=MR.filter(r=>r.miss>0);const mc=missing.reduce((a,r)=>a+r.miss,0),mm=missing.reduce((a,r)=>a+r.miss*r.pr,0);
   const missTxt=`${weekLabel(S.weekKey)} ${GRADE_NAME[S.grade]||""} 少畫記的品項：\n`+(missing.length?missing.map(r=>`${r.p.name}：缺 ${r.miss} 件（${money(r.miss*r.pr)}）`).join("\n")+`\n合計缺 ${mc} 件，少收 ${money(mm)}`:"沒有");
-  const allTxt=`${weekLabel(S.weekKey)} ${GRADE_NAME[S.grade]||""} 每個品項缺多少：\n`+MR.map(r=>`${r.p.name}：${r.miss==null?"未點貨":"缺 "+r.miss+" 件"}`).join("\n");
+  const allTxt=`${weekLabel(S.weekKey)} ${GRADE_NAME[S.grade]||""} 每個品項缺多少：\n`+MR.map(r=>`${r.p.name}：${r.ud?"單位不同，不比對":r.miss==null?"未點貨":"缺 "+r.miss+" 件"}`).join("\n");
   h+=`<div class="sechead"><h3>每個品項缺多少（少畫記）${dueKnown?`：共缺 ${mc} 件、少收 ${money(mm)}`:""}</h3><div class="form-inline">${missing.length?`<button class="btn sm" data-act="copyBlock" data-copy="${esc(missTxt)}">複製缺的品項</button>`:""}<button class="btn sm" data-act="copyBlock" data-copy="${esc(allTxt)}">複製全部品項</button></div></div>`;
   if(!dueKnown) h+=`<p class="muted" style="margin:0;font-size:13px">要先在「點收貨表」填本週盤點，才算得出缺多少；還沒點貨的品項顯示「未點貨」。</p>`;
   h+=`<div class="tablebox"><table><thead><tr><th>品項</th><th class="r">點貨售出</th><th class="r">實際畫記</th><th class="r">缺（少畫記）</th><th class="r">單價</th><th class="r">少收金額</th></tr></thead><tbody>
-    ${MR.map(r=>`<tr ${r.miss>0?'style="background:var(--bad-soft)"':""}><td><b>${esc(r.p.name)}</b></td><td class="r num">${r.sold==null?'<span class="muted">未點貨</span>':r.sold}</td><td class="r num">${r.t}</td><td class="r num ${r.miss>0?"diff-bad":""}">${r.miss==null?"—":r.miss>0?`<b>${r.miss}</b>`:"0"}</td><td class="r num">${money(r.pr)}</td><td class="r num ${r.miss>0?"diff-bad":""}">${r.miss>0?money(r.miss*r.pr):"—"}</td></tr>`).join("")}
+    ${MR.map(r=>`<tr ${r.miss>0?'style="background:var(--bad-soft)"':""}><td><b>${esc(r.p.name)}</b></td><td class="r num">${r.ud?'<span class="muted">單位不同</span>':r.sold==null?'<span class="muted">未點貨</span>':r.sold+(r.cf>1?`<div class="muted" style="font-size:12px">${r.s0} 個÷${r.cf}</div>`:"")}</td><td class="r num">${r.t}</td><td class="r num ${r.miss>0?"diff-bad":""}">${r.miss==null?"—":r.miss>0?`<b>${r.miss}</b>`:"0"}</td><td class="r num">${money(r.pr)}</td><td class="r num ${r.miss>0?"diff-bad":""}">${r.miss>0?money(r.miss*r.pr):"—"}</td></tr>`).join("")}
     </tbody><tfoot><tr><td>合計</td><td></td><td></td><td class="r num diff-bad">${mc} 件</td><td></td><td class="r num diff-bad">${money(mm)}</td></tr></tfoot></table></div>`;
   h+=`<div class="grid2">${top("b","弟兄","bro")}${top("s","姊妹","sis")}</div>`;
   h+=`<h3>本週暢銷排行</h3>`;
   if(sold.length){
     h+=`<div class="tablebox"><table><thead><tr><th class="r">#</th><th>品項</th><th class="r">弟兄</th><th class="r">姊妹</th><th class="r">合計</th><th></th><th class="r">單價</th><th class="r">金額</th><th class="r">點貨售出</th></tr></thead><tbody>
-    ${sold.map((r,i)=>`<tr><td class="r num">${i+1}</td><td><b>${esc(r.p.name)}</b> ${r.p.onSpecial?'<span class="tag sale">特價</span>':""}</td><td class="r num" style="color:var(--bro)">${r.b}</td><td class="r num" style="color:var(--sis)">${r.s}</td><td class="r num"><b>${r.t}</b></td><td><div class="bar"><i style="width:${Math.round(r.t/max*100)}%"></i></div></td><td class="r num">${money(r.pr)}</td><td class="r num">${money(r.t*r.pr)}</td><td class="r num">${r.sold??"—"}</td></tr>`).join("")}
+    ${sold.map((r,i)=>`<tr><td class="r num">${i+1}</td><td><b>${esc(r.p.name)}</b> ${r.p.onSpecial?'<span class="tag sale">特價</span>':""}</td><td class="r num" style="color:var(--bro)">${r.b}</td><td class="r num" style="color:var(--sis)">${r.s}</td><td class="r num"><b>${r.t}</b></td><td><div class="bar"><i style="width:${Math.round(r.t/max*100)}%"></i></div></td><td class="r num">${money(r.pr)}</td><td class="r num">${money(r.t*r.pr)}</td><td class="r num">${r.ud?"單位不同":r.sold??"—"}</td></tr>`).join("")}
     </tbody></table></div>`;
   } else h+=`<div class="empty">本週還沒有任何畫記。到「每週登記表」輸入後會自動排名。</div>`;
-  const unsold=rows.filter(r=>r.t===0&&!(r.sold>0));
+  const unsold=rows.filter(r=>r.t===0&&!(r.s0>0));
   h+=`<div class="sechead"><h3>本週未售出（${unsold.length} 項）</h3>${unsold.length?`<button class="btn sm" data-act="copyBlock" data-copy="${esc(`${weekLabel(S.weekKey)} 未售出的品項：\n`+unsold.map(r=>r.p.name+(r.p.expiry?`（有效 ${r.p.expiry}）`:"")).join("\n"))}">複製未售出品項</button>`:""}</div>`;
   h+=unsold.length?`<div class="tablebox"><table><thead><tr><th>品項</th><th>有效日期</th><th class="r">目前庫存</th><th class="r">售價</th></tr></thead><tbody>${unsold.map(r=>{const stock=stockInfo(r.p.id).stock;return `<tr class="${expCls(r.p.expiry)}"><td><b>${esc(r.p.name)}</b></td><td>${esc(r.p.expiry||"—")} ${expTag(r.p.expiry)}</td><td class="r num">${stock||"—"}</td><td class="r num">${money(r.pr)}</td></tr>`}).join("")}</tbody></table></div><p class="muted" style="margin:0;font-size:13px">滯銷又快到期的品項，可以到「品項與特價」開特價出清。</p>`:`<div class="empty">每一樣都有賣出，太好了。</div>`;
   return h;
