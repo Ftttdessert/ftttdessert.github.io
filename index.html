@@ -210,6 +210,8 @@ table.recv input.cell[readonly]{cursor:pointer;caret-color:transparent}
 .np{background:var(--paper);color:var(--ink);border-radius:16px;width:100%;max-width:420px;padding:18px 16px;display:flex;flex-direction:column;gap:14px;box-shadow:0 8px 30px rgba(0,0,0,.35)}
 .np-h{display:flex;flex-direction:column;gap:2px}.np-h b{font-size:19px}.np-h span{color:var(--muted);font-size:14px}
 .np-row{display:grid;grid-template-columns:1fr 1fr 1.6fr 1fr 1fr;gap:8px;align-items:stretch}
+.selfrow{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
+.sb{width:48px;height:48px;padding:0;font-size:22px;font-weight:700;flex:none}
 .np-b{border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:12px;font:inherit;font-size:18px;font-weight:700;min-height:56px;cursor:pointer}
 .np-b:active{background:var(--accent-soft)}
 #npVal{font-size:28px;font-weight:700;text-align:center;border:2px solid var(--accent);border-radius:12px;min-height:56px;width:100%;padding:0 4px}
@@ -1283,10 +1285,33 @@ function viewLookup(){
   }
   return h+`</div>`;
 }
+/* ---------- 二年級學員：登入後自己按自己吃的點心 ---------- */
+let selfFinding=false;
+async function findMyStu(){if(S.isAdmin||S.lockGrade||selfFinding)return;const mk=window.FB&&window.FB.memberKey;if(!mk||!S.students.length)return;const sig=mk+"|"+S.students.map(x=>x.id+x.sid+x.name+x.grade).join();if(S.myStuSig===sig)return;selfFinding=true;
+  try{let me=null;for(const st of S.students){if(st.sid&&st.name&&await rosterKey(st.sid,st.name)===mk){me=st;break}}S.myStuSig=sig;S.myStu=me?me.id:null;
+    if(me&&gradeOf(me)==="2"&&S.rawDb&&S.me){const ref=S.rawDb.doc("selfTally/"+S.me);let cur=null;try{const d=await ref.get();cur=d.exists?d.data().stu:null}catch(e){}
+      if(cur!==me.id){if(cur){try{await ref.delete()}catch(e){}}await ref.set({stu:me.id,at:new Date().toISOString()})}S.selfReady=true}
+    if(me&&!S.lookupId)S.lookupId=me.id;if(me&&S.grade!==gradeOf(me)){S.grade=gradeOf(me);try{applyGrade()}catch(e){}}render()}catch(e){console.warn("selfTally",e);S.selfErr=true;render()}finally{selfFinding=false}}
+function viewSelf(){const st=S.myStu&&S.students.find(x=>x.id===S.myStu);if(!st||gradeOf(st)!=="2"||S.previewStudent)return "";
+  const edit=S.weekKey===todayKey();
+  let h=`<div class="panel" style="display:flex;flex-direction:column;gap:10px;border-color:var(--accent)"><h2>我吃的點心</h2><p class="muted" style="margin:0;font-size:13px">${esc(st.name)}・${esc(weekLabel(S.weekKey))}${edit?"。吃了什麼就按「＋」，按錯了按「−」，會馬上存起來。":"（只有本週可以自己修改）"}</p>`;
+  if(S.selfErr)return h+`<div class="notice bad">目前無法自己登記，請點心服事者幫你登記。</div></div>`;
+  if(!S.week||!S.weekExists)return h+`<div class="notice">這週還沒開始登記，請晚一點再來，或請點心服事者幫你登記。</div></div>`;
+  if(!S.selfReady)return h+`<div class="empty">正在確認你的身分…</div></div>`;
+  const paid=!!((S.week.paid||{})[st.id]),T=(S.week.tallies||{})[st.id]||{},can=edit&&!paid;let sum=0,cnt=0;
+  if(paid)h+=`<div class="notice">這週已經付款，不能再修改；有問題請找點心服事者。</div>`;
+  h+=`<div>${activeProducts("2").map(p=>{const q=Number(T[p.id]||0),pr=weekPrice(p);sum+=q*pr;cnt+=q;
+    return `<div class="selfrow"><div style="min-width:0;flex:1"><b>${esc(p.name)}</b> ${p.onSpecial?'<span class="tag sale">特價</span>':""}<div class="muted num" style="font-size:13px">${money(pr)}</div></div>${can?`<button type="button" class="btn sb" data-self="${esc(p.id)}" data-d="-1" ${q?"":"disabled"} aria-label="${esc(p.name)} 減一">−</button>`:""}<b class="num" style="min-width:2em;text-align:center;font-size:18px">${q}</b>${can?`<button type="button" class="btn pri sb" data-self="${esc(p.id)}" data-d="1" aria-label="${esc(p.name)} 加一">＋</button>`:""}</div>`}).join("")}</div>`;
+  return h+`<div style="display:flex;justify-content:space-between;font-size:17px"><b>本週合計 ${cnt} 件</b><b class="num">${money(sum)}</b></div></div>`}
+document.addEventListener("click",async e=>{const b=e.target.closest&&e.target.closest("[data-self]");if(!b)return;e.preventDefault();const st=S.myStu,pid=b.dataset.self;if(!st||!S.week||!S.db)return;
+  const T=(S.week.tallies=S.week.tallies||{})[st]=(S.week.tallies[st]||{});const q=Math.max(0,Number(T[pid]||0)+Number(b.dataset.d));if(q===Number(T[pid]||0))return;
+  const old=T[pid];if(q)T[pid]=q;else delete T[pid];render();
+  try{await S.db.doc("weeks/"+S.weekKey).update({tallies:{[st]:{[pid]:q||null}}})}catch(err){console.warn(err);if(old==null)delete T[pid];else T[pid]=old;toast("沒有存到，請再按一次；一直不行請找點心服事者");render()}});
 function viewLocked(){
   const req=S.requests.find(r=>r.id===S.me);
   return `<div style="max-width:640px;margin:0 auto;display:flex;flex-direction:column;gap:16px">
     ${S.previewStudent?`<div class="notice">這是學員看到的畫面（預覽）。<button class="btn sm" data-act="endPreview">回到管理畫面</button></div>`:""}
+    ${viewSelf()}
     ${viewLookup()}
     <details class="panel" ${req?"open":""}><summary style="cursor:pointer;font-weight:700">我是點心服事者</summary><div style="display:flex;flex-direction:column;gap:12px;margin-top:10px">
     <p class="muted" style="margin:0">點心服事者只能看自己年級的資料。請選擇你服事的年級送出申請，負責人核准後就能使用。</p>
@@ -1875,7 +1900,7 @@ document.addEventListener("drop",e=>{const z=e.target.closest&&e.target.closest(
 
 /* ---------- boot ---------- */
 async function boot(){
-  window.__reapplyAccess=()=>{applyAccess();render()};
+  window.__reapplyAccess=()=>{applyAccess();render();findMyStu()};
   const timer=setTimeout(()=>{if(!S.ready){S.ready=true;render()}},10000);
   let db=null;try{db=await (window.claude&&window.claude.use?window.claude.use("db"):null)}catch(e){}
   try{S.dl=await (window.claude&&window.claude.use?window.claude.use("downloads"):null)}catch(e){}
@@ -1887,7 +1912,7 @@ async function boot(){
   if(!db){clearTimeout(timer);S.ready=true;readHash();subscribeWeek();return}
   let got=0;const done=()=>{if(++got>=2&&!S.ready){clearTimeout(timer);S.ready=true;readHash()}else if(S.ready)renderSoon()};
   db.collection("products").onSnapshot(s=>{S.products=s.docs.map(d=>Object.assign({id:d.id},d.data()));done();scheduleDedupe()},e=>{console.error(e);done()});
-  db.collection("students").onSnapshot(s=>{S.students=s.docs.map(d=>Object.assign({id:d.id},d.data()));done();scheduleRosterKeys()},e=>{console.error(e);done()});
+  db.collection("students").onSnapshot(s=>{S.students=s.docs.map(d=>Object.assign({id:d.id},d.data()));done();scheduleRosterKeys();findMyStu()},e=>{console.error(e);done()});
   if(S.isAdmin)db.collection("weeks").onSnapshot(s=>{S.allWeeks=s.docs.map(d=>Object.assign({key:d.id},d.data()));fixWeekKeys();if(!S.weeksLoaded){S.weeksLoaded=true;scheduleDedupe()}scheduleCarry();renderSoon()},e=>console.error(e));
   else{subscribeSemWeeks();db.doc("settings/carry").onSnapshot(s=>{S.carry=s.exists?s.data():null;const fl=weekFloor();if(fl&&prevKey(S.weekKey)<fl)S.prevWeek=carryWeek();renderSoon()},()=>{})}
   if(S.isAdmin)db.doc("secret/managerCode").onSnapshot(s=>{S.mgrCode=s.exists?s.data():{};S.mgrLoaded=true;maybeAskCode();renderSoon()},()=>{});
