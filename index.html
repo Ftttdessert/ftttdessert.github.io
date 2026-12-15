@@ -235,6 +235,7 @@ td.stick{white-space:normal;word-break:break-word;min-width:7em;max-width:14em}
 .zoombar button:active{background:var(--line)}
 .zoombar .zv{font-size:12px;color:var(--muted);min-width:40px;display:flex;align-items:center;justify-content:center}
 .gblock{position:fixed;inset:0;z-index:40}
+body.guide-gate .gblock,body.guide-gate .gdim{z-index:60}body.guide-gate .gspot{z-index:61}body.guide-gate .gtip{z-index:62}
 .gspot{position:fixed;z-index:41;border:4px solid #ffc400;border-radius:10px;box-shadow:0 0 0 3px rgba(255,196,0,.4);pointer-events:none}
 .gdim{position:fixed;z-index:40;background:rgba(0,0,0,.62);pointer-events:none}
 .gtip{position:fixed;left:12px;right:12px;z-index:42;margin:0 auto;max-width:460px;background:var(--paper);color:var(--ink);border-radius:14px;padding:14px 16px 14px;display:flex;flex-direction:column;gap:10px;box-shadow:0 6px 24px rgba(0,0,0,.35)}
@@ -823,6 +824,16 @@ const GUIDE={
     {tab:"ranking",sel:TL("ranking"),h:"暢銷與未售出",x:"看哪些賣得好、哪些沒賣出、哪些快過期。"},
     {tab:"calc",sel:TL("calc"),h:"計算機",x:"點錢時用：輸入 1000 元幾張、500 元幾張……1 元幾個，會自動算出總金額，也可以複製結果。"},
     {sel:"#zoombar",h:"放大縮小、再看教學",x:"字太小就按 A＋，太大按 A−。想再看一次教學，按「教學」。"}]},
+  login:{t:"登入教學",s:[
+    {sel:"#g-sid",h:"輸入學號",x:"第一次來？先在這裡輸入你的學號，要和學員名單上的一樣。"},
+    {sel:"#g-sname",h:"輸入名字",x:"再輸入你的名字。以後每次登入，都要輸入和第一次一樣的名字。"},
+    {sel:"#g-sform .btn",h:"按「登入」",x:"按「登入」就能進去，查詢自己的點心費；二年級的學員還可以自己登記吃了哪些點心。"},
+    {sel:"#g-mgrbox summary",h:"管理者登入",x:"負責人請點這裡，輸入管理者名稱和驗證碼登入。學員不用管這一項。"},
+    {sel:"#g-help",h:"再看一次教學",x:"想再看一次，按這裡就好。"}]},
+  self:{t:"自己登記點心",s:[
+    {sel:"#selfPanel .selfrow .sb.pri",h:"吃了就按「＋」",x:"拿了一份點心，就在那個品項按「＋」，數字會加 1，並且馬上存起來。"},
+    {sel:"#selfPanel .selfrow .sb:not(.pri)",h:"按錯了按「−」",x:"按錯了就按「−」減回來。"},
+    {sel:"#selfPanel",h:"本週合計",x:"最下面會算好這週吃了幾件、要付多少錢。付款後就不能再改，有問題請找點心服事者。"}]},
   student:{t:"學員教學",s:[
     {sel:"#lk-q",h:"查詢我的點心費",x:"在這裡輸入你的學號或名字，按「查詢」，就能看到這週拿了哪些點心、要付多少、有沒有付清。"},
     {sel:".weekbox .lbl, .weekbox",h:"看其他週",x:"按「‹ 上週」「下週 ›」可以看之前的週次。"},
@@ -830,8 +841,8 @@ const GUIDE={
     {sel:"#zoombar",h:"放大縮小、再看教學",x:"字太小就按 A＋，太大按 A−。想再看一次教學，按「教學」。"}]}
 };
 function guideTarget(sel){for(const one of sel.split(/,\s*(?![^\[]*\])/)){const el=document.querySelector(one);if(el&&el.offsetParent!==null||(el&&getComputedStyle(el).position==="fixed"))return el}return null}
-function showGuide(role){const root=document.getElementById("modalRoot");const g=GUIDE[role];if(!root||!g)return;let k=0;const back=location.hash;
-  const close=()=>{try{localStorage.setItem("guide:"+role,"1")}catch(e){}root.innerHTML="";document.body.classList.remove("guide-open");window.removeEventListener("resize",place);if(location.hash!==back){location.hash=back||"#receive"}};
+function showGuide(role){const root=document.getElementById("modalRoot");const g=GUIDE[role];if(!root||!g)return;let k=0;const back=location.hash;document.body.classList.toggle("guide-gate",role==="login");
+  const close=()=>{try{localStorage.setItem("guide:"+role,"1")}catch(e){}root.innerHTML="";document.body.classList.remove("guide-open","guide-gate");window.removeEventListener("resize",place);if(location.hash!==back){location.hash=back||"#receive"}};
   let el=null;
   function place(){const spot=document.getElementById("gSpot"),tip=document.getElementById("gTip");if(!spot||!tip)return;
     const vw=window.innerWidth,vh=window.innerHeight;
@@ -860,6 +871,9 @@ function showGuide(role){const root=document.getElementById("modalRoot");const g
     setTimeout(()=>{el=guideTarget(st.sel);if(el){try{el.scrollIntoView({block:"center",inline:"center",behavior:"instant"})}catch(e){el.scrollIntoView()}}setTimeout(place,120)},180)}
   document.body.classList.add("guide-open");window.addEventListener("resize",place);draw()}
 let guideShown=false;
+window.__gateGuide=()=>{if(!document.body.classList.contains("guide-open"))showGuide("login")};
+let selfGuideT=0;function maybeSelfGuide(){clearTimeout(selfGuideT);try{if(localStorage.getItem("guide:self")==="1")return}catch(e){return}
+  selfGuideT=setTimeout(()=>{if(!document.querySelector("#selfPanel .selfrow .sb.pri"))return;if(document.body.classList.contains("guide-open")||(guideShown&&!(()=>{try{return localStorage.getItem("guide:student")==="1"}catch(e){return true}})())){maybeSelfGuide();return}showGuide("self")},1500)}
 function maybeGuide(){if(guideShown||!S.ready)return;if(!S.isAdmin&&(!S.accessLoaded||!S.semLoaded))return;const role=roleOf();let seen=false;try{seen=localStorage.getItem("guide:"+role)==="1"}catch(e){}
   guideShown=true;if(!seen)setTimeout(()=>showGuide(role),400)}
 /* 資料庫一有變動（自己或別人改了），等手指放開、畫面停下來再一起更新，畫面才不會一直跳 */
@@ -1294,11 +1308,12 @@ async function findMyStu(){if(S.isAdmin||S.lockGrade||selfFinding)return;const m
     if(me&&!S.lookupId)S.lookupId=me.id;if(me&&S.grade!==gradeOf(me)){S.grade=gradeOf(me);try{applyGrade()}catch(e){}}render()}catch(e){console.warn("selfTally",e);S.selfErr=true;render()}finally{selfFinding=false}}
 function viewSelf(){const st=S.myStu&&S.students.find(x=>x.id===S.myStu);if(!st||gradeOf(st)!=="2"||S.previewStudent)return "";
   const edit=S.weekKey===todayKey();
-  let h=`<div class="panel" style="display:flex;flex-direction:column;gap:10px;border-color:var(--accent)"><h2>我吃的點心</h2><p class="muted" style="margin:0;font-size:13px">${esc(st.name)}・${esc(weekLabel(S.weekKey))}${edit?"。吃了什麼就按「＋」，按錯了按「−」，會馬上存起來。":"（只有本週可以自己修改）"}</p>`;
+  let h=`<div class="panel" id="selfPanel" style="display:flex;flex-direction:column;gap:10px;border-color:var(--accent)"><h2>我吃的點心</h2><p class="muted" style="margin:0;font-size:13px">${esc(st.name)}・${esc(weekLabel(S.weekKey))}${edit?"。吃了什麼就按「＋」，按錯了按「−」，會馬上存起來。":"（只有本週可以自己修改）"}</p>`;
   if(S.selfErr)return h+`<div class="notice bad">目前無法自己登記，請點心服事者幫你登記。</div></div>`;
   if(!S.week||!S.weekExists)return h+`<div class="notice">這週還沒開始登記，請晚一點再來，或請點心服事者幫你登記。</div></div>`;
   if(!S.selfReady)return h+`<div class="empty">正在確認你的身分…</div></div>`;
   const paid=!!((S.week.paid||{})[st.id]),T=(S.week.tallies||{})[st.id]||{},can=edit&&!paid;let sum=0,cnt=0;
+  if(can)maybeSelfGuide();
   if(paid)h+=`<div class="notice">這週已經付款，不能再修改；有問題請找點心服事者。</div>`;
   h+=`<div>${activeProducts("2").map(p=>{const q=Number(T[p.id]||0),pr=weekPrice(p);sum+=q*pr;cnt+=q;
     return `<div class="selfrow"><div style="min-width:0;flex:1"><b>${esc(p.name)}</b> ${p.onSpecial?'<span class="tag sale">特價</span>':""}<div class="muted num" style="font-size:13px">${money(pr)}</div></div>${can?`<button type="button" class="btn sb" data-self="${esc(p.id)}" data-d="-1" ${q?"":"disabled"} aria-label="${esc(p.name)} 減一">−</button>`:""}<b class="num" style="min-width:2em;text-align:center;font-size:18px">${q}</b>${can?`<button type="button" class="btn pri sb" data-self="${esc(p.id)}" data-d="1" aria-label="${esc(p.name)} 加一">＋</button>`:""}</div>`}).join("")}</div>`;
