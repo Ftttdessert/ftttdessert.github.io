@@ -69,12 +69,16 @@
         <button class="btn pri g-big" type="submit">登入</button>
       </form>
       <p id="g-msg" class="g-msg"></p>
+      <button type="button" id="g-help" style="align-self:flex-start;border:0;background:transparent;color:var(--accent);font:inherit;font-size:15px;padding:4px 0;text-decoration:underline;cursor:pointer">第一次使用？看教學</button>
       <details class="g-owner" id="g-mgrbox"><summary style="cursor:pointer;font-weight:700">管理者登入</summary>
       <form id="g-mform" class="g-form" style="margin-top:10px">
         <input id="g-mname" placeholder="管理者名稱" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" required>
         <div class="pwwrap"><input id="g-mcode" type="password" placeholder="管理者驗證碼" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" required><button type="button" class="pweye" data-pw="g-mcode" aria-label="顯示驗證碼，確認有沒有打錯">顯示</button></div>
         <button class="btn pri g-big" type="submit">以管理者登入</button>
       </form></details>`);
+    document.getElementById("g-help").onclick = () => { if (window.__gateGuide) window.__gateGuide(); };
+    let seenLogin = false; try { seenLogin = localStorage.getItem("guide:login") === "1"; } catch (e) { }
+    if (!seenLogin) { let n = 0; const tryGuide = () => { if (gate.hidden || !document.getElementById("g-sid")) return; if (window.__gateGuide) window.__gateGuide(); else if (++n < 20) setTimeout(tryGuide, 300); }; setTimeout(tryGuide, 600); }
     document.getElementById("g-sform").onsubmit = async ev => {
       ev.preventDefault();
       const sid = document.getElementById("g-sid").value.trim(), name = document.getElementById("g-sname").value.trim();
